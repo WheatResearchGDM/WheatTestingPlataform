@@ -22,6 +22,7 @@ import { mountNavigationAssistant } from '../lib/navigation-assistant.js';
 import MobileAgenda from '../components/MobileAgenda';
 import { PhotoCapture, ActivityPhotoGallery } from '../components/ActivityPhotos';
 import { saveActivityPhotos, deleteActivityPhotos } from '../lib/activityPhotos';
+import { deleteLocationMapCatalogs, mapCatalogIndex, readMapCatalog, writeMapCatalog } from '../lib/mapStorage';
 import {
   importedUsers,
   sourceSummary,
@@ -698,7 +699,7 @@ export default function Home() {
     setTrials(nextTrials); setRegisteredTrials([]); setSchedule(nextSchedule); localStorage.setItem('field-wheat-imported-trials-clean-v1', JSON.stringify(nextTrials)); localStorage.setItem('field-wheat-schedule-clean-v1', JSON.stringify(nextSchedule)); localStorage.setItem('field-wheat-unified-source-v1', JSON.stringify(nextSource)); const nextLocations = locations.map((location) => ({ ...location, trials: nextTrials.filter((trial) => trial.locationId === location.id).length, plots: nextTrials.filter((trial) => trial.locationId === location.id).reduce((sum, trial) => sum + trial.plots, 0) })); setLocations(nextLocations); const updatedAt = persistHarvestSnapshot({ locations: nextLocations, trials: nextTrials, schedule: nextSchedule, source: nextSource }); touchHarvest(updatedAt);  setToast(`${createdTrials.length} ensaio(s) e ${createdSchedule.length} visitas adicionados.`); setTimeout(() => setToast(''), 4000);
   }
 
-  function reportImplementationIssue(input: { locationId: string; trialId: string; plotIds: string[]; category: string; description: string }) {
+  async function reportImplementationIssue(input: { locationId: string; trialId: string; plotIds: string[]; category: string; description: string }) {
     const target = allTrials.find((trial) => trial.id === input.trialId && trial.locationId === input.locationId);
     if (!target || !input.plotIds.length) return;
     const affectedPlots = [...new Set([...(target.affectedPlots ?? []), ...input.plotIds])];
@@ -710,12 +711,18 @@ export default function Home() {
     setTrials(nextTrials); setRegisteredTrials([]); setActivities(nextActivities);
     localStorage.setItem('field-wheat-imported-trials-clean-v1', JSON.stringify(nextTrials)); localStorage.setItem('field-wheat-trials-clean-v1', '[]'); localStorage.setItem('field-wheat-activities-clean-v1', JSON.stringify(nextActivities));
     const catalogKey = `field-wheat-layout-catalog-${activeHarvestId}-${input.locationId}`;
-    try { const catalog = parseLayout<Array<Record<string, any>>>(localStorage.getItem(catalogKey) ?? '[]'); const updatedCatalog = catalog.map((snapshot) => snapshot.metadata?.mapId === target.mapId ? { ...snapshot, plotIssues: { ...(snapshot.plotIssues ?? {}), ...Object.fromEntries(input.plotIds.map((plotId) => [plotId, { kind: input.category, note: input.description, replacementGenotype: '', updatedAt: new Date().toISOString() }])) }, savedAt: new Date().toISOString() } : snapshot); localStorage.setItem(catalogKey, stringifyLayout(updatedCatalog)); const legacyKey = `field-wheat-layout-${activeHarvestId}-${input.locationId}`; const activeSnapshot = updatedCatalog.find((snapshot) => snapshot.metadata?.mapId === target.mapId); if (activeSnapshot) localStorage.removeItem(legacyKey); } catch { /* preserva o reporte mesmo quando o croqui legado não está disponível */ }
+    try {
+      const catalog = await readMapCatalog<LayoutSnapshot[]>(activeHarvestId, input.locationId) ?? parseLayout<LayoutSnapshot[]>(localStorage.getItem(catalogKey) ?? '[]');
+      const updatedCatalog = catalog.map((snapshot) => snapshot.metadata?.mapId === target.mapId ? { ...snapshot, plotIssues: { ...(snapshot.plotIssues ?? {}), ...Object.fromEntries(input.plotIds.map((plotId) => [plotId, { kind: input.category as NonNullable<LayoutSnapshot['plotIssues']>[string]['kind'], note: input.description, replacementGenotype: '', updatedAt: new Date().toISOString() }])) }, savedAt: new Date().toISOString() } : snapshot);
+      if (updatedCatalog.some((snapshot) => snapshot.metadata?.mapId === target.mapId && Array.isArray(snapshot.plots))) await writeMapCatalog(activeHarvestId, input.locationId, updatedCatalog);
+      localStorage.setItem(catalogKey, stringifyLayout(mapCatalogIndex(updatedCatalog)));
+      localStorage.removeItem(`field-wheat-layout-${activeHarvestId}-${input.locationId}`);
+    } catch { /* preserva o reporte mesmo quando o croqui legado não está disponível */ }
     const updatedAt = persistHarvestSnapshot({ trials: nextTrials, activities: nextActivities }); touchHarvest(updatedAt, nextActivities);
     setToast(`${input.plotIds.length} PlotID(s) atualizados automaticamente no croqui de ${target.name}.`); setTimeout(() => setToast(''), 4000);
   }
 
-  function deleteManagedTrial(trialId: string) {
+  async function deleteManagedTrial(trialId: string) {
     if (activeHarvest?.status === 'Encerrada') { setToast('Reabra a safra para excluir ensaios.'); return; }
     const target = allTrials.find((trial) => trial.id === trialId); if (!target) return;
     const nextTrials = allTrials.filter((trial) => trial.id !== trialId);
@@ -725,24 +732,29 @@ export default function Home() {
     const nextLocations = locations.map((location) => ({ ...location, trials: nextTrials.filter((trial) => trial.locationId === location.id).length, plots: nextTrials.filter((trial) => trial.locationId === location.id).reduce((sum, trial) => sum + trial.plots, 0) }));
     try {
       const catalogKey = 'field-wheat-layout-catalog-' + activeHarvestId + '-' + target.locationId;
-      const catalog = parseLayout<LayoutSnapshot[]>(localStorage.getItem(catalogKey) ?? '[]');
+      const catalog = await readMapCatalog<LayoutSnapshot[]>(activeHarvestId, target.locationId) ?? parseLayout<LayoutSnapshot[]>(localStorage.getItem(catalogKey) ?? '[]');
       const updatedCatalog = catalog.map((snapshot) => {
         if (snapshot.metadata?.mapId !== target.mapId) return snapshot;
         const removed = new Set((snapshot.allocations ?? []).filter((allocation) => allocation.name === target.name || allocation.id + '-' + target.locationId + '-' + target.mapId === trialId).map((allocation) => allocation.id));
         return { ...snapshot, allocations: snapshot.allocations?.filter((allocation) => !removed.has(allocation.id)), plots: snapshot.plots?.map((plot) => removed.has(plot.allocationId ?? plot.trialId) ? { ...plot, trialId: 'UNASSIGNED', allocationId: undefined } : plot) ?? null };
       });
+      if (catalog.some((item) => Array.isArray(item.plots))) {
+        await writeMapCatalog(activeHarvestId, target.locationId, updatedCatalog);
+        localStorage.setItem(catalogKey, stringifyLayout(mapCatalogIndex(updatedCatalog)));
+      }
       const snapshot: HarvestSnapshot = { locations: nextLocations, trials: nextTrials, schedule: nextSchedule, activities: nextActivities, source: readJson<Record<string, unknown>[]>('field-wheat-unified-source-v1', []).filter((row) => String(row.ensaio_codigo ?? '') !== trialId), updatedAt: new Date().toISOString() };
-      const nextHarvests = saveHarvestBundle(activeHarvestId, snapshot, harvests, { [catalogKey]: stringifyLayout(updatedCatalog), ['field-wheat-layout-' + activeHarvestId + '-' + target.locationId]: null });
+      const nextHarvests = saveHarvestBundle(activeHarvestId, snapshot, harvests, { [catalogKey]: stringifyLayout(mapCatalogIndex(updatedCatalog)), ['field-wheat-layout-' + activeHarvestId + '-' + target.locationId]: null });
       setTrials(nextTrials); setLocations(nextLocations); setRegisteredTrials([]); setSchedule(nextSchedule); setActivities(nextActivities); setHarvests(nextHarvests); setLastUpdated(snapshot.updatedAt); setToast('Ensaio removido. As parcelas ficaram livres no croqui para nova alocação.');
     } catch (error) { setToast(error instanceof Error ? error.message : 'Não foi possível excluir o ensaio.'); }
   }
 
-  function deleteManagedLocation(locationId: string) {
+  async function deleteManagedLocation(locationId: string) {
     if (activeHarvest?.status === 'Encerrada') { setToast('Reabra a safra para excluir locais.'); return; }
     const removed = new Set(allTrials.filter((trial) => trial.locationId === locationId).map((trial) => trial.id));
     const snapshot: HarvestSnapshot = { locations: locations.filter((location) => location.id !== locationId), trials: allTrials.filter((trial) => trial.locationId !== locationId), schedule: schedule.filter((plan) => plan.locationId !== locationId && !removed.has(plan.trialId)), activities: activities.filter((activity) => activity.locationId !== locationId && !removed.has(activity.trial)), source: readJson<Record<string, unknown>[]>('field-wheat-unified-source-v1', []).filter((row) => String(row.local_codigo ?? '') !== locationId), updatedAt: new Date().toISOString() };
     try {
       const nextHarvests = saveHarvestBundle(activeHarvestId, snapshot, harvests, { ['field-wheat-layout-' + activeHarvestId + '-' + locationId]: null, ['field-wheat-layout-catalog-' + activeHarvestId + '-' + locationId]: null });
+      await deleteLocationMapCatalogs(activeHarvestId, locationId);
       setLocations(snapshot.locations); setTrials(snapshot.trials); setRegisteredTrials([]); setSchedule(snapshot.schedule); setActivities(snapshot.activities); setHarvests(nextHarvests); setLastUpdated(snapshot.updatedAt); setToast('Local e croquis vinculados removidos.');
     } catch (error) { setToast(error instanceof Error ? error.message : 'Não foi possível excluir o local.'); }
   }
