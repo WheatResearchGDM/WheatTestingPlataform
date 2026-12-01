@@ -409,7 +409,8 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
   function clearIssue() {
     if (!selectedPlotId) return;
     const recordedAt = new Date().toISOString();
-    const next = { ...plotIssues }; if (selectedPlot && next[selectedPlot.plotId]) next[selectedPlotId] = { kind: 'Observação', note: '', cleared: true, updatedAt: recordedAt }; else delete next[selectedPlotId];
+    const next = { ...plotIssues }; delete next[selectedPlotId];
+    if (selectedPlot && next[selectedPlot.plotId]) { next[selectedPlotId] = { kind: 'Observação', note: '', cleared: true, updatedAt: recordedAt }; delete next[selectedPlot.plotId]; }
     const event: PlotHistoryEntry = { id: 'clear-' + Date.now(), kind: 'Observação', note: 'Ocorrência ativa removida do mapa; o registro histórico foi preservado.', recordedAt, source: 'manual' };
     setPlotIssues(next); setPlotHistory({ ...plotHistory, [selectedPlotId]: [...(plotHistory[selectedPlotId] ?? []), event] }); setIssueKind('Observação'); setIssueNote(''); setReplacementGenotype(''); setDirty(true);
   }
