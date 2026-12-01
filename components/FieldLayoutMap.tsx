@@ -16,6 +16,7 @@ import { writeStorageBatch } from '../lib/storage';
 import { getLocationMapUsage, mapCatalogIndex, readMapCatalog, writeMapCatalog } from '../lib/mapStorage';
 import ListLayoutBeta from './ListLayoutBeta';
 import { parseLayout, stringifyLayout } from '../lib/layoutStorage';
+import { defaultTrialMapColor } from '../lib/trialMapColors';
 
 type LayoutTrial = { id: string; name: string; type: string; subtype?: string; plots: number };
 
@@ -183,7 +184,7 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
   const [ignoreDuplicates, setIgnoreDuplicates] = useState(false);
   useEffect(() => { setIgnoreDuplicates(false); }, [duplicateKey, fileName]);
   const trialIds = [...new Set(plots.map((plot) => plot.trialId))];
-  const colors = Object.fromEntries(trialIds.map((id, index) => [id, id === 'PULV' ? '#212121' : id === 'LNX' ? '#d7b229' : id === 'UNASSIGNED' ? '#8f9992' : allocations.find((allocation) => allocation.id === id)?.color ?? palette[index % palette.length]]));
+  const colors = Object.fromEntries(trialIds.map((id, index) => { const allocation = allocations.find((item) => item.id === id); const trial = trials.find((item) => item.id === id); const name = allocation?.name ?? trialLabels[id] ?? trial?.name ?? ''; return [id, id === 'PULV' ? '#212121' : id === 'LNX' ? '#d7b229' : id === 'UNASSIGNED' ? '#8f9992' : allocation?.color ?? defaultTrialMapColor({ name, type: trial?.type }) ?? palette[index % palette.length]]; }));
   const maxRow = Math.max(1, ...plots.map((plot) => plot.row));
   const maxCol = Math.max(1, ...plots.map((plot) => plot.col));
   const trialName = (id: string) => trialLabels[id]?.trim() || trials.find((trial) => trial.id === id)?.name || (id === 'PULV' ? 'Pista Pulverização' : id === 'UNASSIGNED' ? 'Parcelas sem ensaio' : `Ensaio ${id}`);
@@ -368,7 +369,7 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
     const existing = allocations.find((allocation) => allocation.id === id);
     const colorFrequency = selected.reduce<Record<string, number>>((frequency, plot) => { if (plot.excelColor) frequency[plot.excelColor] = (frequency[plot.excelColor] ?? 0) + 1; return frequency; }, {});
     const importedColor = Object.entries(colorFrequency).sort((a, b) => b[1] - a[1])[0]?.[0];
-    const allocation: TrialAllocation = { id, code: name, name, startPlotId: ordered[startIndex].plotId, endPlotId: ordered[endIndex].plotId, color: importedColor || existing?.color || palette[allocations.length % palette.length], plotCount: selected.length };
+    const allocation: TrialAllocation = { id, code: name, name, startPlotId: ordered[startIndex].plotId, endPlotId: ordered[endIndex].plotId, color: existing?.color || defaultTrialMapColor({ name }) || importedColor || palette[allocations.length % palette.length], plotCount: selected.length };
     const updatedPlots = plots.map((plot) => selectedIds.has(plot.plotId) ? { ...plot, trialId: id, allocationId: id, sourceTrialId: plot.sourceTrialId ?? plot.trialId } : plot);
     const nextAllocations = [...allocations.filter((item) => item.id !== id), allocation].flatMap((item) => {
       const members = updatedPlots.filter((plot) => (plot.allocationId ?? plot.trialId) === item.id);
@@ -385,6 +386,15 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
   function renameAllocation(id: string, name: string) {
     setAllocations(allocations.map((allocation) => allocation.id === id ? { ...allocation, name } : allocation));
     setTrialLabels({ ...trialLabels, [id]: name }); setDirty(true);
+  }
+  function changeAllocationColor(id: string, color: string) {
+    const existing = allocations.find((allocation) => allocation.id === id);
+    const members = plots.filter((plot) => (plot.allocationId ?? plot.trialId) === id).sort((a, b) => a.row - b.row || a.col - b.col);
+    const name = existing?.name ?? trialLabels[id] ?? trials.find((trial) => trial.id === id)?.name ?? id;
+    const next: TrialAllocation = existing
+      ? { ...existing, color }
+      : { id, code: name, name, startPlotId: members[0]?.plotId ?? '', endPlotId: members[members.length - 1]?.plotId ?? '', color, plotCount: members.length };
+    setAllocations([...allocations.filter((allocation) => allocation.id !== id), next]); setDirty(true);
   }
   function saveIssue() {
     if (!selectedPlotId || !issueNote.trim()) return;
@@ -446,7 +456,7 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
           <datalist id={`plot-options-${location.id}`}>{[...new Set(plots.map((plot) => plot.plotId))].map((plotId) => <option key={plotId} value={plotId} />)}</datalist>
           <div className={`layout-control layout-occurrence ${selectedPlot ? 'selected' : ''}`}><h3>Ocorrência na implantação</h3>{selectedPlot ? <><div className="layout-selected-plot"><span>PARCELA SELECIONADA</span><b>{selectedPlot.plotId}</b><small>{trialName(selectedPlot.trialId)} · linha {selectedPlot.row}, coluna {selectedPlot.col}</small></div><label>Tipo<select disabled={!isEditing} value={issueKind} onChange={(event) => setIssueKind(event.target.value as IssueKind)}><option>Observação</option><option>Alerta</option><option>Troca de genótipo</option><option>Linha entupida</option><option>Falha de semeadura</option><option>Passada de pulverizador</option><option>Fitotoxidez</option><option>Parcela perdida</option><option>Outro</option></select></label>{issueKind === 'Troca de genótipo' && <label>Novo genótipo<input disabled={!isEditing} value={replacementGenotype} onChange={(event) => setReplacementGenotype(event.target.value)} placeholder="Identificação do substituto" /></label>}<label>Descrição<textarea disabled={!isEditing} value={issueNote} onChange={(event) => setIssueNote(event.target.value)} placeholder="Descreva o que ocorreu nesta parcela" /></label>{isEditing && <div className="layout-issue-actions"><button onClick={clearIssue} disabled={!selectedPlot || !plotIssueFor(plotIssues, selectedPlot)}>Remover</button><button className="layout-action-button" onClick={saveIssue} disabled={!issueNote.trim()}>Salvar ocorrência</button></div>}</> : <small className="layout-help">Clique em uma parcela do mapa para selecioná-la e registrar uma observação ou alerta.</small>}{plots.filter((plot) => Boolean(plotIssueFor(plotIssues, plot))).length > 0 && <div className="layout-issue-count"><b>{Object.keys(plotIssues).length}</b> parcelas com ocorrências registradas e vinculadas à qualidade</div>}</div>
           <div className="layout-control"><h3>Camada e identificação</h3><div className="segmented layout-map-options"><button disabled={!isEditing} className={mapStyle === 'satellite' ? 'active' : ''} onClick={() => setAndDirty(() => setMapStyle('satellite'))}>Esri</button><button disabled={!isEditing} className={mapStyle === 'google' ? 'active' : ''} onClick={() => setAndDirty(() => setMapStyle('google'))}>Google Earth</button><button disabled={!isEditing} className={mapStyle === 'street' ? 'active' : ''} onClick={() => setAndDirty(() => setMapStyle('street'))}>Mapa</button></div><label className="layout-check"><input type="checkbox" disabled={!isEditing} checked={showPlotIds} onChange={(event) => setAndDirty(() => setShowPlotIds(event.target.checked))} />Exibir PlotID nas parcelas</label><small className="layout-help">O nome do ensaio permanece sempre identificado em sua primeira parcela.</small></div>
-          <div className="layout-control"><h3>Ensaios no croqui</h3><div className="layout-legend editable">{trialIds.map((id) => <span key={id}><input type="checkbox" disabled={!isEditing} checked={trialVisibility[id] !== false} onChange={(event) => setAndDirty(() => setTrialVisibility({ ...trialVisibility, [id]: event.target.checked }))} aria-label={`Exibir ${trialName(id)}`} /><i style={{ background: colors[id] }} /><b>{id}</b><input type="text" disabled={!isEditing} value={trialLabels[id] ?? trials.find((trial) => trial.id === id)?.name ?? (id === 'PULV' ? 'Pista Pulverização' : '')} placeholder={`Nome do ensaio ${id}`} onChange={(event) => renameAllocation(id, event.target.value)} /></span>)}</div></div>
+          <div className="layout-control"><h3>Ensaios no croqui</h3><div className="layout-legend editable">{trialIds.map((id) => <span key={id}><input type="checkbox" disabled={!isEditing} checked={trialVisibility[id] !== false} onChange={(event) => setAndDirty(() => setTrialVisibility({ ...trialVisibility, [id]: event.target.checked }))} aria-label={`Exibir ${trialName(id)}`} /><i style={{ background: colors[id] }} /><input type="color" disabled={!isEditing || id === 'PULV' || id === 'LNX' || id === 'UNASSIGNED'} value={colors[id]} onChange={(event) => changeAllocationColor(id, event.target.value)} aria-label={`Cor do ensaio ${trialName(id)}`} title="Alterar cor do ensaio" /><b>{id}</b><input type="text" disabled={!isEditing} value={trialLabels[id] ?? trials.find((trial) => trial.id === id)?.name ?? (id === 'PULV' ? 'Pista Pulverização' : '')} placeholder={`Nome do ensaio ${id}`} onChange={(event) => renameAllocation(id, event.target.value)} /></span>)}</div></div>
           <button className="primary-button wide" onClick={exportGeoJson}>↓ Exportar GeoJSON</button>
 
 </details>
