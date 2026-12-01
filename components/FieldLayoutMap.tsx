@@ -13,6 +13,7 @@ import { duplicatePlotIds, plotCellKey, plotIssueFor } from '../lib/plotIdentity
 import { prepareLayout } from '../lib/prepareLayout';
 import { validateLayout } from '../lib/layoutValidation';
 import { writeStorageBatch } from '../lib/storage';
+import { getLocationMapUsage, mapCatalogIndex, readMapCatalog, writeMapCatalog } from '../lib/mapStorage';
 import ListLayoutBeta from './ListLayoutBeta';
 import { parseLayout, stringifyLayout } from '../lib/layoutStorage';
 
@@ -73,6 +74,8 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
   const catalogKey = `field-wheat-layout-catalog-${harvestId}-${location.id}`;
   const defaults: LayoutSettings = { plotLength: 1, plotWidth: 6, gapLength: .1, gapWidth: 0, rotation: Number(localStorage.getItem('field-wheat-last-rotation') || 0), flipX: false, flipY: false, mapStyle: 'google', showPlotIds: false, center: [location.lat, location.lng], trialLabels: {}, trialVisibility: {} };
   const [savedLayouts, setSavedLayouts] = useState<LayoutSnapshot[]>(() => { try { const catalog = parseLayout<LayoutSnapshot[]>(localStorage.getItem(catalogKey) ?? '[]') as LayoutSnapshot[]; if (catalog.length) return catalog; const legacy = parseLayout<LayoutSnapshot | null>(localStorage.getItem(legacyStorageKey) ?? 'null') as LayoutSnapshot | null; return legacy ? [{ ...legacy, metadata: { city: legacy.metadata?.city ?? location.city, areaType: legacy.metadata?.areaType ?? 'Ensaios', plannedSowingDate: legacy.metadata?.plannedSowingDate ?? '', detectionThreshold: legacy.metadata?.detectionThreshold ?? 1, mapId: 'mapa-1', mapName: legacy.metadata?.mapName ?? 'Mapa principal' } }] : []; } catch { return []; } });
+  const [storageInitializing, setStorageInitializing] = useState(true);
+  const [mapUsage, setMapUsage] = useState<{ usedBytes: number; limitBytes: number }>({ usedBytes: 0, limitBytes: 2 * 1024 ** 3 });
   const [activeMapId, setActiveMapId] = useState(() => savedLayouts[0]?.metadata?.mapId ?? 'mapa-1');
   const [savedSnapshot, setSavedSnapshot] = useState<LayoutSnapshot | null>(() => savedLayouts[0] ?? null);
   const initial = { ...defaults, ...(savedSnapshot?.settings ?? {}) };
@@ -107,6 +110,39 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
   const importRequest = useRef(0);
   const activeMapRef = useRef(activeMapId);
   activeMapRef.current = activeMapId;
+  useEffect(() => {
+    let current = true;
+    void (async () => {
+      setStorageInitializing(true);
+      try {
+        let layouts = await readMapCatalog<LayoutSnapshot[]>(harvestId, location.id);
+        if (!layouts) {
+          const stored = parseLayout<LayoutSnapshot[]>(localStorage.getItem(catalogKey) ?? '[]');
+          if (stored.some((snapshot) => Array.isArray(snapshot.plots) && snapshot.plots.length)) layouts = stored;
+          else {
+            const legacy = parseLayout<LayoutSnapshot | null>(localStorage.getItem(legacyStorageKey) ?? 'null');
+            layouts = legacy ? [{ ...legacy, metadata: { city: legacy.metadata?.city ?? location.city, areaType: legacy.metadata?.areaType ?? 'Ensaios', plannedSowingDate: legacy.metadata?.plannedSowingDate ?? '', detectionThreshold: legacy.metadata?.detectionThreshold ?? 1, mapId: 'mapa-1', mapName: legacy.metadata?.mapName ?? 'Mapa principal' } }] : [];
+          }
+          if (layouts.length) {
+            const usage = await writeMapCatalog(harvestId, location.id, layouts);
+            localStorage.setItem(catalogKey, stringifyLayout(mapCatalogIndex(layouts)));
+            localStorage.removeItem(legacyStorageKey);
+            if (current) setMapUsage(usage);
+          }
+        }
+        if (!current) return;
+        const available = layouts ?? [];
+        if (available.length) { try { localStorage.setItem(catalogKey, stringifyLayout(mapCatalogIndex(available))); } catch { /* The indexed map remains available if local metadata storage is full. */ } }
+        setSavedLayouts(available);
+        const selected = available.find((snapshot) => snapshot.metadata?.mapId === activeMapRef.current) ?? available[0] ?? null;
+        if (selected) { setActiveMapId(selected.metadata?.mapId ?? 'mapa-1'); setSavedSnapshot(selected); restore(selected); }
+        setMapUsage(await getLocationMapUsage(location.id));
+      } catch (error) {
+        if (current) setImportError(error instanceof Error ? error.message : 'Não foi possível carregar os mapas deste local.');
+      } finally { if (current) setStorageInitializing(false); }
+    })();
+    return () => { current = false; };
+  }, [catalogKey, harvestId, location.id, legacyStorageKey, location.city]);
   const [importStatus, setImportStatus] = useState('');
   const workbookRef = useRef<Workbook | null>(null);
   const [sheetNames, setSheetNames] = useState<string[]>([]);
@@ -262,7 +298,7 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
   }
 
   function currentSettings(): LayoutSettings { return { generatedFromList, widthHorizontal, plotLength, plotWidth, gapLength, gapWidth, rotation, flipX, flipY, mapStyle, showPlotIds, center, trialLabels, trialVisibility }; }
-  function saveLayout(startNew = false) {
+  async function saveLayout(startNew = false) {
     if (!isEditing || savingRef.current || importing) return;
     if (movePending) { setImportError('Clique no mapa para fixar o croqui ou cancele o posicionamento.'); return; }
     savingRef.current = true; setIsSaving(true); setImportError('');
@@ -276,10 +312,13 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
       validateLayout(snapshot);
       const nextLayouts = [...savedLayouts.filter((item) => item.metadata?.mapId !== activeMapId), snapshot];
       const nextTypes = areaTypes.includes(category) ? areaTypes : [...areaTypes, category];
-      const storageUpdates = { [catalogKey]: stringifyLayout(nextLayouts), [legacyStorageKey]: null, 'field-wheat-area-types-v1': JSON.stringify(nextTypes) };
+      const storageUpdates = { [catalogKey]: stringifyLayout(mapCatalogIndex(nextLayouts)), [legacyStorageKey]: null, 'field-wheat-area-types-v1': JSON.stringify(nextTypes) };
       const firstCoordinates = new Map(prepared.allocations.map((allocation) => [allocation.id, polygons.find(({ plot }) => (plot.allocationId ?? plot.trialId) === allocation.id && plot.plotId === allocation.startPlotId)?.plotCenter ?? center]));
       const payload: LayoutFinalization = { storageUpdates, continueEditing: true, mapId: activeMapId, mapName: category, location: { ...location, city: city.trim(), lat: center[0], lng: center[1] }, areaType: category, plannedSowingDate, fileName, allocations: prepared.allocations.map((allocation) => ({ ...allocation, firstPlotCoordinate: firstCoordinates.get(allocation.id) ?? center })), plots: prepared.plots, plotIssues };
-      if (onFinalize) onFinalize(payload); else writeStorageBatch(storageUpdates);
+      const usage = await writeMapCatalog(harvestId, location.id, nextLayouts);
+      writeStorageBatch(storageUpdates);
+      if (onFinalize) onFinalize(payload);
+      setMapUsage(usage);
       setImportedPlots(prepared.plots); setAllocations(prepared.allocations); setTrialLabels(settings.trialLabels);
       setSavedLayouts(nextLayouts); setSavedSnapshot(snapshot); setSavedAt(saved); setDirty(false); setAreaTypes(nextTypes); setAreaType(category); setCustomAreaType('');
       setImportStatus('Mapa e planejamento salvos.');
@@ -383,13 +422,13 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
       <div className="layout-workspace">
         <aside>
           <div className="layout-control layout-area-data"><h3>Dados da área</h3><label>Categoria de ensaio / nome do mapa<select disabled={!isEditing} value={areaType} onChange={(event) => setAndDirty(() => setAreaType(event.target.value))}>{areaTypes.map((type) => <option key={type}>{type}</option>)}</select></label>{areaType === 'Outro' && <label>Nova categoria<input disabled={!isEditing} value={customAreaType} onChange={(event) => setAndDirty(() => setCustomAreaType(event.target.value))} placeholder="Digite para salvar como nova opção" /></label>}<label>Cidade<input disabled={!isEditing} value={city} onChange={(event) => setAndDirty(() => setCity(event.target.value))} placeholder="Município da área" /></label><label>Data prevista de semeadura<input disabled={!isEditing} type="date" value={plannedSowingDate} onChange={(event) => setAndDirty(() => setPlannedSowingDate(event.target.value))} /></label><small className="layout-help">A data prevista gera o calendário fenológico quando o croqui for salvo.</small><div className={`layout-readiness ${city.trim() && plannedSowingDate && plots.length ? 'ready' : ''}`}>{city.trim() && plannedSowingDate && allocations.length ? 'Pronto para gerar a base de gestão e o calendário.' : 'Informe cidade e semeadura. Você pode nomear os ensaios depois de salvar.'}</div></div>
-          <section className="layout-control layout-file-step"><h3>1. Carregar croqui do Excel</h3><p>Use o mapa em grade: cada célula representa uma parcela, com seu PlotID/Trat e a cor do Excel.</p><label>Arquivo do croqui (.xlsx)<input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={!isEditing || importing || isSaving} onChange={(event) => { void importLayout(event.target.files?.[0]); event.target.value = ''; }} /></label>{sheetNames.length > 0 && <label>Aba do Excel<select disabled={importing || !isEditing} value={sheetName} onChange={(event) => changeWorksheet(event.target.value)}>{sheetNames.map((name) => <option key={name}>{name}</option>)}</select></label>}{fileName && <small>Arquivo atual: {fileName}</small>}{importStatus && <p role="status">{importStatus}</p>}{importError && <p role="alert">{importError}</p>}</section>
+          <section className="layout-control layout-file-step"><h3>1. Carregar croqui do Excel</h3><p>Use o mapa em grade: cada célula representa uma parcela, com seu PlotID/Trat e a cor do Excel.</p><label>Arquivo do croqui (.xlsx)<input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={!isEditing || importing || isSaving || storageInitializing} onChange={(event) => { void importLayout(event.target.files?.[0]); event.target.value = ''; }} /></label>{sheetNames.length > 0 && <label>Aba do Excel<select disabled={importing || !isEditing} value={sheetName} onChange={(event) => changeWorksheet(event.target.value)}>{sheetNames.map((name) => <option key={name}>{name}</option>)}</select></label>}{fileName && <small>Arquivo atual: {fileName}</small>}{importStatus && <p role="status">{importStatus}</p>}{importError && <p role="alert">{importError}</p>}</section>
           {duplicateIds.length > 0 && !ignoreDuplicates && <section className="duplicate-warning" role="status"><b>PlotIDs repetidos: {duplicateIds.slice(0, 10).join(', ')}{duplicateIds.length > 10 ? '…' : ''}</b><p>Você pode continuar. As parcelas serão mantidas separadas pela posição no croqui.</p><button type="button" onClick={() => setIgnoreDuplicates(true)}>Ignorar aviso</button></section>}
           <div className="layout-control layout-allocation"><h3>2. Nomear os ensaios</h3><small className="layout-help">Opcional: nomeie agora ou depois de salvar. As parcelas ainda não identificadas serão agrupadas pela categoria do mapa. Informe o nome e o número Trat inicial e final. A cor do ensaio será trazida do preenchimento das células do Excel; PULV e LNX mantêm suas cores automáticas.</small>{isEditing && <div className={brokenSequencePlotIds.size ? 'sequence-diagnostic warning' : 'sequence-diagnostic'}><b>{brokenSequencePlotIds.size}</b><span>{brokenSequencePlotIds.size ? 'PlotIDs nas bordas de sequências interrompidas estão destacados em vermelho no mapa.' : 'Nenhuma quebra de sequência detectada.'}</span><label>Salto mínimo<input type="number" min="1" value={detectionThreshold} onChange={(event) => setDetectionThreshold(Number(event.target.value) || 1)} /></label></div>}{allocations.length > 0 && <div className="layout-allocation-list registration">{allocations.map((allocation) => <div key={allocation.id}><i style={{ background: allocation.color }} /><span><b>{allocation.name}</b><small>Trat inicial: {allocation.startPlotId} · Trat final: {allocation.endPlotId} · {allocation.plotCount} parcelas</small></span>{isEditing && <button className="allocation-delete" onClick={() => { if (window.confirm(`Remover o ensaio ${allocation.name} deste croqui?`)) removeAllocation(allocation.id); }}>Excluir</button>}</div>)}</div>}<details className="layout-advanced-detection" open><summary>Definir intervalo do ensaio</summary><div className="layout-input-grid"><label>Nome do ensaio<input disabled={!isEditing} value={allocationName} onChange={(event) => setAllocationName(event.target.value)} placeholder="Ex.: VCU I Precoce" /></label></div><div className="layout-range-grid"><label>Trat / parcela inicial<input list={`plot-options-${location.id}`} disabled={!isEditing} value={rangeStart} onChange={(event) => setRangeStart(event.target.value)} /></label><button disabled={!isEditing || !selectedPlotId} onClick={() => setRangeStart(selectedPlot?.plotId ?? '')}>Usar selecionada</button><label>Trat / parcela final<input list={`plot-options-${location.id}`} disabled={!isEditing} value={rangeEnd} onChange={(event) => setRangeEnd(event.target.value)} /></label><button disabled={!isEditing || !selectedPlotId} onClick={() => setRangeEnd(selectedPlot?.plotId ?? '')}>Usar selecionada</button></div><button className="layout-action-button" disabled={!isEditing || !allocationName.trim() || !rangeStart || !rangeEnd} onClick={applyAllocation}>Colorir e etiquetar ensaio</button></details></div>
           <div className="layout-control"><h3>3. Posicionar no mapa</h3><label>Rotação <span className="rotation-entry"><input disabled={!isEditing} type="number" min="-360" max="360" step=".1" value={rotation} onChange={(event) => setAndDirty(() => setRotation(Number(event.target.value)))} aria-label="Ângulo de rotação em graus" /><b>°</b></span><input disabled={!isEditing} type="range" min="0" max="360" step=".5" value={((rotation % 360) + 360) % 360} onChange={(event) => setAndDirty(() => setRotation(Number(event.target.value)))} /></label><div className="layout-coordinate"><input disabled={!isEditing} value={centerInput} onChange={(event) => setCenterInput(event.target.value)} aria-label="Coordenada central" /><button disabled={!isEditing} onClick={applyCenter}>Ir</button></div><small className="layout-help">Digite o ângulo exato ou use a barra. Clique no ícone de mover, escolha a posição e clique novamente para fixar.</small><label className="layout-check"><input disabled={!isEditing} type="checkbox" checked={flipX} onChange={(event) => setAndDirty(() => setFlipX(event.target.checked))} />Espelhar horizontal</label><label className="layout-check"><input disabled={!isEditing} type="checkbox" checked={flipY} onChange={(event) => setAndDirty(() => setFlipY(event.target.checked))} />Espelhar vertical</label></div>
           <div className="layout-control"><h3>Dimensões da parcela</h3><div className="layout-input-grid"><label>{widthHorizontal ? 'Largura (m)' : 'Comprimento'}<input disabled={!isEditing} type="number" min=".5" step=".5" value={plotLength} onChange={(event) => setAndDirty(() => setPlotLength(Number(event.target.value)))} /></label><label>{widthHorizontal ? 'Comprimento (m)' : 'Largura'}<input disabled={!isEditing} type="number" min=".2" step=".1" value={plotWidth} onChange={(event) => setAndDirty(() => setPlotWidth(Number(event.target.value)))} /></label><label>Espaçamento<input disabled={!isEditing} type="number" min="0" step=".1" value={gapLength} onChange={(event) => setAndDirty(() => setGapLength(Number(event.target.value)))} /></label><label>Entrelinhas<input disabled={!isEditing} type="number" min="0" step=".1" value={gapWidth} onChange={(event) => setAndDirty(() => setGapWidth(Number(event.target.value)))} /></label></div></div>
 <details className="layout-control layout-extras" open={Boolean(selectedPlot)}><summary>Outras opções · mapas, dados e ocorrências</summary>
-          <div className="layout-control layout-map-catalog"><h3>Mapas de plantio do local</h3><label>Mapa ativo<select value={activeMapId} onChange={(event) => selectMap(event.target.value)}>{savedLayouts.map((item) => <option key={item.metadata?.mapId} value={item.metadata?.mapId}>{item.metadata?.areaType ?? item.metadata?.mapName}</option>)}{!savedLayouts.some((item) => item.metadata?.mapId === activeMapId) && <option value={activeMapId}>Novo mapa</option>}</select></label>{!readOnly && <button className="layout-action-button" type="button" onClick={newMap}>＋ Inserir novo mapa de plantio</button>}<small className="layout-help">Cada mapa é salvo isoladamente por categoria; o local mantém o conjunto completo.</small></div>
+          <div className="layout-control layout-map-catalog"><h3>Mapas de plantio do local</h3><label>Mapa ativo<select value={activeMapId} onChange={(event) => selectMap(event.target.value)}>{savedLayouts.map((item) => <option key={item.metadata?.mapId} value={item.metadata?.mapId}>{item.metadata?.areaType ?? item.metadata?.mapName}</option>)}{!savedLayouts.some((item) => item.metadata?.mapId === activeMapId) && <option value={activeMapId}>Novo mapa</option>}</select></label>{!readOnly && <button className="layout-action-button" type="button" onClick={newMap}>＋ Inserir novo mapa de plantio</button>}<small className="layout-help">Cada mapa é salvo no aparelho, isolado por categoria. Uso: {(mapUsage.usedBytes / 1024 ** 3).toFixed(2)} / 2 GB. A cota real depende do espaço liberado pelo navegador.</small></div>
 
           <label className={`layout-upload secondary ${!isEditing || !importedPlots?.length ? 'disabled' : ''}`}><input type="file" accept=".xlsx" disabled={!isEditing || !importedPlots?.length} onChange={(event) => importPlotData(event.target.files?.[0])} /><b>↔ Vincular dados das parcelas</b><small>Outro Excel com PlotID e, quando disponíveis, Genótipo e Genealogia</small></label>
           {!readOnly && <ListLayoutBeta disabled={!isEditing || importing || isSaving} onApply={(result, options, source) => {
@@ -427,7 +466,7 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
           <div className="layout-zoom-indicator">Zoom {mapZoom.toFixed(2)} / 24 · {savedLayouts.length - (savedSnapshot ? 1 : 0)} mapa(s) já alocado(s)</div><div className="layout-map-hint">{selectedPlot ? `Parcela ${selectedPlot.plotId} selecionada. Use o painel para registrar a ocorrência.` : isEditing ? 'Os mapas translúcidos já estão alocados. Posicione o novo mapa sem sobreposição.' : 'Clique em uma parcela para consultar seus dados e ocorrências.'}</div>
         </div>
       </div>
-      <footer className="layout-save-toolbar"><div role={importError ? 'alert' : 'status'}>{importError || (movePending ? 'Confirme ou cancele a prévia de posição antes de salvar.' : isSaving ? 'Salvando mapa e planejamento…' : dirty ? 'Alterações ainda não salvas' : savedAt ? 'Mapa salvo' : 'Carregue o Excel, nomeie os ensaios e posicione o croqui.')}</div>{!readOnly && <div className="layout-save-actions"><button type="button" disabled={isSaving} onClick={() => { if (isEditing) { if (!dirty || window.confirm('Descartar as alterações deste mapa?')) restore(savedSnapshot); } else setIsEditing(true); }}>{isEditing ? 'Cancelar alterações' : 'Editar mapa'}</button><button type="button" className="layout-save" disabled={!isEditing || importing || isSaving || movePending} onClick={() => saveLayout(true)}>Salvar e carregar outro</button><button type="button" className="layout-save" disabled={!isEditing || importing || isSaving || movePending} onClick={() => saveLayout()}>Salvar mapa</button></div>}</footer>
+      <footer className="layout-save-toolbar"><div role={importError ? 'alert' : 'status'}>{importError || (storageInitializing ? 'Carregando mapas salvos neste navegador…' : movePending ? 'Confirme ou cancele a prévia de posição antes de salvar.' : isSaving ? 'Salvando mapa e planejamento…' : dirty ? 'Alterações ainda não salvas' : savedAt ? 'Mapa salvo neste navegador' : 'Carregue o Excel, nomeie os ensaios e posicione o croqui.')}</div>{!readOnly && <div className="layout-save-actions"><button type="button" disabled={isSaving} onClick={() => { if (isEditing) { if (!dirty || window.confirm('Descartar as alterações deste mapa?')) restore(savedSnapshot); } else setIsEditing(true); }}>{isEditing ? 'Cancelar alterações' : 'Editar mapa'}</button><button type="button" className="layout-save" disabled={!isEditing || importing || isSaving || movePending || storageInitializing} onClick={() => void saveLayout(true)}>Salvar e carregar outro</button><button type="button" className="layout-save" disabled={!isEditing || importing || isSaving || movePending || storageInitializing} onClick={() => void saveLayout()}>Salvar mapa</button></div>}</footer>
     </section>
   </div>;
 }
