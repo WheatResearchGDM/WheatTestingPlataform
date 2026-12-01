@@ -4,5 +4,5 @@ export function normalizePlotId(value: unknown): string {
 }
 
 export function normalizeSpreadsheetHeader(value: unknown): string {
-  return String(value ?? '').trim().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[\\s_-]+/g, '');
+  return String(value ?? '').trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[\s_-]+/g, '');
 }
