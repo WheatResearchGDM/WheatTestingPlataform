@@ -3,14 +3,17 @@
 import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Activity, PlannedActivity, Trial } from '../domain/types';
-import type { LayoutFinalization, LayoutPlot, LayoutSnapshot } from '../domain/layout';
+import type { IssueKind, LayoutFinalization, LayoutPlot, LayoutSnapshot, PlotHistoryEntry } from '../domain/layout';
 import type { NetworkLocation } from './NetworkMap';
-import { mapCatalogIndex, readMapCatalog } from '../lib/mapStorage';
+import { mapCatalogIndex, readMapCatalog, writeMapCatalog } from '../lib/mapStorage';
 import { parseLayout, stringifyLayout } from '../lib/layoutStorage';
 import { getMapFolderId, getMapFolderName } from '../lib/mapFolders';
 import { defaultTrialMapColor } from '../lib/trialMapColors';
 import { locateMapCell, type MapCanvasGeometry } from '../lib/mapCanvasGeometry';
 import { classifyTrialMapGroups, mapTrialGroups } from '../lib/trialMapGroups';
+import { plotCellKey } from '../lib/plotIdentity';
+import { normalizePlotId } from '../lib/plotDataLink';
+import { linkSpreadsheetToPlots } from '../lib/plotSpreadsheetClient';
 
 const FieldLayoutMap = dynamic(() => import('./FieldLayoutMap'), { ssr: false, loading: () => <div className="light-map-editor-loading">Carregando editor do croqui…</div> });
 const fallbackPalette = ['#527c68', '#ca864b', '#6c83b1', '#9a6ea4', '#a59445', '#4b9c9b'];
@@ -98,6 +101,14 @@ function PlotCanvas({ snapshot, focusedAllocationId, selectedPlotId, onSelectPlo
           ctx.lineWidth = .5 / scale;
           ctx.strokeRect(x, y, plotLength, plotWidth);
         }
+        if (settings?.showPlotIds && cellPixels >= 34) {
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = '#10291f';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.font = Math.max(.25, Math.min(plotWidth * .7, 11 / scale)) + 'px sans-serif';
+          ctx.fillText(plot.plotId, x + plotLength / 2, y + plotWidth / 2, plotLength);
+        }
         if (plot.row + ':' + plot.col === selectedPlotId) {
           ctx.globalAlpha = 1;
           ctx.strokeStyle = '#122e24';
@@ -142,6 +153,15 @@ export default function MapManagementWorkspace({ harvestId, locations, trials, a
   const [selectedPlot, setSelectedPlot] = useState<LayoutPlot | null>(null);
   const [focusedTrialId, setFocusedTrialId] = useState('');
   const [folderError, setFolderError] = useState('');
+  const [controlImporting, setControlImporting] = useState(false);
+  const [controlImportStatus, setControlImportStatus] = useState('');
+  const [controlImportError, setControlImportError] = useState('');
+  const [controlNoteKind, setControlNoteKind] = useState<IssueKind>('Observação');
+  const [controlNote, setControlNote] = useState('');
+  const [replacementGenotype, setReplacementGenotype] = useState('');
+  const [savingPlotControl, setSavingPlotControl] = useState(false);
+  const [colorDrafts, setColorDrafts] = useState<Record<string, string>>({});
+  const [showIdsDraft, setShowIdsDraft] = useState(false);
 
   const selectedLocation = locations.find((location) => location.id === selectedLocationId) ?? locations[0] ?? null;
   const filteredLocations = useMemo(() => locations.filter((location) => (location.name + ' ' + location.id + ' ' + location.city).toLowerCase().includes(locationSearch.toLowerCase())), [locations, locationSearch]);
@@ -161,6 +181,9 @@ export default function MapManagementWorkspace({ harvestId, locations, trials, a
   const selectedPlotAllocationId = selectedPlot ? (selectedPlot.allocationId ?? selectedPlot.trialId) : '';
   const selectedPlotAllocation = previewSnapshot?.allocations?.find((allocation) => allocation.id === selectedPlotAllocationId);
   const selectedPlotTrial = mapTrials.find((trial) => trial.name === selectedPlotAllocation?.name) ?? null;
+  const selectedPlotKey = selectedPlot ? plotCellKey(selectedPlot) : '';
+  const selectedPlotHistory = selectedPlotKey ? previewSnapshot?.plotHistory?.[selectedPlotKey] ?? [] : [];
+  const latestPlotUpload = [...selectedPlotHistory].reverse().find((entry) => entry.source === 'upload' && entry.data);
   const activitiesForMap = useMemo(() => activities.filter((activity) => mapTrialIds.has(activity.trial)), [activities, mapTrialIds]);
   const plansForMap = useMemo(() => schedule.filter((activity) => mapTrialIds.has(activity.trialId)), [schedule, mapTrialIds]);
 
@@ -198,6 +221,11 @@ export default function MapManagementWorkspace({ harvestId, locations, trials, a
   }, [selectedMapId, selectedLocation?.id]);
 
   useEffect(() => {
+    setColorDrafts(Object.fromEntries((previewSnapshot?.allocations ?? []).map((allocation) => [allocation.id, allocation.color])));
+    setShowIdsDraft(previewSnapshot?.settings?.showPlotIds ?? false);
+  }, [previewSnapshot]);
+
+  useEffect(() => {
     if (!previewSnapshot?.plots) { setSelectedPlot(null); return; }
     if (selectedPlot && !previewSnapshot.plots.some((plot) => plot.row === selectedPlot.row && plot.col === selectedPlot.col)) setSelectedPlot(null);
   }, [previewSnapshot, selectedPlot]);
@@ -214,6 +242,103 @@ export default function MapManagementWorkspace({ harvestId, locations, trials, a
       setFolderError(error instanceof Error ? error.message : 'Não foi possível carregar a prévia leve.');
     } finally { setLoadingPreview(false); }
   };
+
+  const persistSnapshot = async (nextSnapshot: LayoutSnapshot) => {
+    if (!selectedLocation) throw new Error('Selecione um local antes de salvar.');
+    const catalog = await readMapCatalog<LayoutSnapshot[]>(harvestId, selectedLocation.id);
+    if (!catalog) throw new Error('Não encontrei o catálogo salvo deste local.');
+    const id = getMapFolderId(nextSnapshot);
+    const index = catalog.findIndex((item) => getMapFolderId(item) === id);
+    if (index < 0) throw new Error('O croqui selecionado não está mais salvo neste local.');
+    const nextCatalog = [...catalog]; nextCatalog[index] = nextSnapshot;
+    await writeMapCatalog(harvestId, selectedLocation.id, nextCatalog);
+    const metadata = mapCatalogIndex(nextCatalog) as LayoutSnapshot[];
+    try { localStorage.setItem('field-wheat-layout-catalog-' + harvestId + '-' + selectedLocation.id, stringifyLayout(metadata)); } catch { /* IndexedDB remains authoritative. */ }
+    setFolders(metadata); setPreviewSnapshot(nextSnapshot);
+  };
+
+  async function importControlSheet(file?: File) {
+    if (!file || !previewSnapshot?.plots?.length || !selectedLocation || locked || controlImporting || savingPlotControl) return;
+    const sourceSnapshot = previewSnapshot;
+    setControlImporting(true); setControlImportError(''); setControlImportStatus('Lendo o arquivo em segundo plano…');
+    try {
+      const result = await linkSpreadsheetToPlots(file, sourceSnapshot.plots.map((plot) => plot.plotId), (processed, total) => {
+        setControlImportStatus('Lendo linhas da planilha… ' + Math.round(processed / Math.max(1, total) * 100) + '%');
+      });
+      const history = { ...(sourceSnapshot.plotHistory ?? {}) };
+      const recordedAt = new Date().toISOString();
+      let linkedParcels = 0;
+      const linkedPlotIds = new Set<string>();
+      sourceSnapshot.plots.forEach((plot, index) => {
+        const plotId = normalizePlotId(plot.plotId);
+        const data = result.records[plotId];
+        if (!data || !Object.keys(data).length) return;
+        linkedParcels += 1; linkedPlotIds.add(plotId);
+        const key = plotCellKey(plot);
+        const event: PlotHistoryEntry = {
+          id: 'upload-' + Date.now() + '-' + index,
+          kind: 'Upload de dados',
+          note: 'Informações vinculadas pelo PlotID (' + Object.keys(data).length + ' campos).',
+          recordedAt,
+          source: 'upload',
+          fileName: file.name,
+          data,
+        };
+        history[key] = [...(history[key] ?? []), event];
+      });
+      if (!linkedParcels) throw new Error('Nenhum PlotID da planilha corresponde às parcelas deste croqui.');
+      await persistSnapshot({ ...sourceSnapshot, plotHistory: history });
+      setControlImportStatus(
+        linkedParcels.toLocaleString('pt-BR') + ' parcelas vinculadas de ' + sourceSnapshot.plots.length.toLocaleString('pt-BR') +
+        ' · ' + linkedPlotIds.size.toLocaleString('pt-BR') + ' PlotIDs distintos · aba “' + result.sheetName + '” · ' + result.fileName +
+        (result.duplicateRows ? ' · ' + result.duplicateRows + ' linhas duplicadas consolidadas' : '') +
+        (result.unmatchedRows ? ' · ' + result.unmatchedRows.toLocaleString('pt-BR') + ' linhas sem correspondência' : '')
+      );
+    } catch (error) {
+      setControlImportError(error instanceof Error ? error.message : 'Não foi possível vincular a planilha.');
+      setControlImportStatus('');
+    } finally { setControlImporting(false); }
+  }
+
+  async function savePlotAnnotation() {
+    if (!selectedPlot || !previewSnapshot || !controlNote.trim() || locked || savingPlotControl) return;
+    setSavingPlotControl(true); setControlImportError('');
+    const recordedAt = new Date().toISOString();
+    const key = plotCellKey(selectedPlot);
+    const event: PlotHistoryEntry = {
+      id: 'note-' + Date.now(),
+      kind: controlNoteKind,
+      note: controlNote.trim(),
+      replacementGenotype: controlNoteKind === 'Troca de genótipo' ? replacementGenotype.trim() : '',
+      recordedAt,
+      source: 'manual',
+    };
+    try {
+      const history = { ...(previewSnapshot.plotHistory ?? {}), [key]: [...(previewSnapshot.plotHistory?.[key] ?? []), event] };
+      const issue = { kind: controlNoteKind, note: controlNote.trim(), replacementGenotype: event.replacementGenotype, updatedAt: recordedAt };
+      const plotIssues = { ...(previewSnapshot.plotIssues ?? {}), [key]: issue };
+      const plots = controlNoteKind === 'Troca de genótipo' && event.replacementGenotype
+        ? previewSnapshot.plots?.map((plot) => plot.row === selectedPlot.row && plot.col === selectedPlot.col ? { ...plot, genotype: event.replacementGenotype! } : plot)
+        : previewSnapshot.plots;
+      await persistSnapshot({ ...previewSnapshot, plots, plotIssues, plotHistory: history });
+      setControlNote(''); setReplacementGenotype('');
+      setControlImportStatus('Anotação registrada no histórico da parcela ' + selectedPlot.plotId + '.');
+    } catch (error) {
+      setControlImportError(error instanceof Error ? error.message : 'Não foi possível salvar a anotação.');
+    } finally { setSavingPlotControl(false); }
+  }
+
+  async function saveVisualConfiguration() {
+    if (!previewSnapshot || locked || savingPlotControl) return;
+    setSavingPlotControl(true); setControlImportError('');
+    try {
+      const allocations = (previewSnapshot.allocations ?? []).map((allocation) => ({ ...allocation, color: colorDrafts[allocation.id] ?? allocation.color }));
+      await persistSnapshot({ ...previewSnapshot, allocations, settings: { ...previewSnapshot.settings, showPlotIds: showIdsDraft } });
+      setControlImportStatus('Aparência do croqui salva.');
+    } catch (error) {
+      setControlImportError(error instanceof Error ? error.message : 'Não foi possível salvar a aparência.');
+    } finally { setSavingPlotControl(false); }
+  }
 
   const refreshFolders = async () => {
     if (!selectedLocation) return;
@@ -244,15 +369,17 @@ export default function MapManagementWorkspace({ harvestId, locations, trials, a
   return <section className="map-management-workspace">
     <header className="map-management-heading"><div><span className="eyebrow">NAVEGAÇÃO LEVE · SAFRA</span><h1>Locais, mapas e ensaios</h1><p>Explore as pastas sem carregar o mapa pesado. Os polígonos são desenhados em canvas; o editor completo abre somente quando você escolhe editar.</p></div><div className="map-management-actions"><button className="secondary-button" onClick={onManageCatalog}>Gerenciamento completo</button><button className="primary-button" disabled={locked || !selectedLocation} onClick={() => openEditor(true)}>＋ Novo croqui</button></div></header>
     <div className="map-management-layout">
-      <aside className="map-location-browser"><label>Buscar local<input value={locationSearch} onChange={(event) => setLocationSearch(event.target.value)} placeholder="Nome, código ou município" /></label><div className="map-location-list">{filteredLocations.map((location) => { const count = trialCountsByLocation.get(location.id) ?? 0; return <button key={location.id} className={location.id === selectedLocation?.id ? 'active' : ''} onClick={() => { setSelectedLocationId(location.id); setTrialSearch(''); setGroupFilter('Todos'); }}><b>{location.name}</b><small>{location.id} · {location.city}</small><span>{count} ensaios</span></button>; })}{!filteredLocations.length && <p>Nenhum local corresponde à busca.</p>}</div><button className="text-action map-new-location" onClick={onManageCatalog}>＋ Cadastrar ou editar local</button></aside>
+      <aside className="map-location-browser"><label>Buscar local<input value={locationSearch} onChange={(event) => setLocationSearch(event.target.value)} placeholder="Nome, código ou município" /></label><div className="map-location-list">{filteredLocations.map((location) => { const count = trialCountsByLocation.get(location.id) ?? 0; return <button disabled={controlImporting} key={location.id} className={location.id === selectedLocation?.id ? 'active' : ''} onClick={() => { setSelectedLocationId(location.id); setTrialSearch(''); setGroupFilter('Todos'); }}><b>{location.name}</b><small>{location.id} · {location.city}</small><span>{count} ensaios</span></button>; })}{!filteredLocations.length && <p>Nenhum local corresponde à busca.</p>}</div><button className="text-action map-new-location" onClick={onManageCatalog}>＋ Cadastrar ou editar local</button></aside>
       <div className="map-management-main">{!selectedLocation ? <section className="card no-results"><h2>Nenhum local disponível</h2><p>Cadastre um local no Gerenciamento completo.</p></section> : <>
-        <section className="map-folder-toolbar"><div><span className="eyebrow">{selectedLocation.id} · {selectedLocation.city}</span><h2>{selectedLocation.name}</h2></div><label>Croqui<select value={selectedMapId} disabled={loadingFolders || !folders.length} onChange={(event) => { setSelectedMapId(event.target.value); setPreviewSnapshot(null); setSelectedPlot(null); setFocusedTrialId(''); }}>{folders.map((folder) => <option key={getMapFolderId(folder)} value={getMapFolderId(folder)}>{getMapFolderName(folder)}</option>)}</select></label></section>
+        <section className="map-folder-toolbar"><div><span className="eyebrow">{selectedLocation.id} · {selectedLocation.city}</span><h2>{selectedLocation.name}</h2></div><label>Croqui<select value={selectedMapId} disabled={controlImporting || loadingFolders || !folders.length} onChange={(event) => { setSelectedMapId(event.target.value); setPreviewSnapshot(null); setSelectedPlot(null); setFocusedTrialId(''); }}>{folders.map((folder) => <option key={getMapFolderId(folder)} value={getMapFolderId(folder)}>{getMapFolderName(folder)}</option>)}</select></label></section>
         {folderError && <p className="map-folder-error" role="alert">{folderError}</p>}
         {loadingFolders ? <div className="light-map-empty">Carregando croquis salvos neste navegador…</div> : !selectedSnapshot ? <div className="light-map-empty"><b>Este local ainda não tem uma pasta de croqui.</b><span>Crie uma pasta para começar a carregar e editar mapas.</span><button className="primary-button" disabled={locked} onClick={() => openEditor(true)}>＋ Criar croqui</button></div> : <>
           <div className="map-workspace-summary"><span><b>{previewSnapshot?.plots?.length?.toLocaleString('pt-BR') ?? '—'}</b> parcelas</span><span><b>{mapTrials.length}</b> ensaios</span><span><b>{plansForMap.length}</b> atividades planejadas</span><span><b>{activitiesForMap.length}</b> registros</span><button className="secondary-button" disabled={loadingPreview} onClick={() => void loadSelectedPreview()}>{loadingPreview ? 'Carregando prévia…' : previewSnapshot ? 'Atualizar prévia' : 'Carregar prévia leve'}</button><button className="secondary-button" disabled={locked} onClick={() => openEditor(false)}>Editar croqui</button></div>
+          {previewSnapshot && <section className="plot-control-toolbar"><div><b>Planilha de controle por parcela</b><small>Vincula as linhas aos PlotIDs do croqui e registra cada upload no histórico da parcela.</small></div><label className="plot-control-upload"><input type="file" accept=".xlsx,.xlsm" disabled={locked || controlImporting || savingPlotControl} onChange={(event) => { const file = event.target.files?.[0]; void importControlSheet(file); event.currentTarget.value = ''; }} /><span>{controlImporting ? 'Processando planilha…' : 'Vincular planilha pelo PlotID'}</span></label>{controlImportStatus && <p role="status">{controlImportStatus}</p>}{controlImportError && <p className="map-folder-error" role="alert">{controlImportError}</p>}</section>}
+          {previewSnapshot && <details className="map-visual-config"><summary>Configurar aparência do croqui</summary><div className="map-visual-config-body"><label className="map-visual-check"><input type="checkbox" checked={showIdsDraft} onChange={(event) => setShowIdsDraft(event.target.checked)} /> Mostrar PlotIDs quando houver espaço na prévia</label><div className="map-visual-colors">{(previewSnapshot.allocations ?? []).map((allocation) => <label key={allocation.id}><span>{allocation.name}</span><input type="color" disabled={locked} value={colorDrafts[allocation.id] ?? allocation.color} onChange={(event) => setColorDrafts((current) => ({ ...current, [allocation.id]: event.target.value }))} aria-label={'Cor do ensaio ' + allocation.name} /></label>)}</div><button className="secondary-button" disabled={locked || savingPlotControl} onClick={() => void saveVisualConfiguration()}>{savingPlotControl ? 'Salvando…' : 'Salvar aparência'}</button></div></details>}
           <section className="map-workspace-grid"><div className="light-map-panel"><div className="light-map-panel-head"><div><b>{getMapFolderName(selectedSnapshot)}</b><small>{selectedSnapshot.fileName || 'Croqui por lista'} · {selectedSnapshot.savedAt ? new Date(selectedSnapshot.savedAt).toLocaleDateString('pt-BR') : 'sem alterações salvas'}</small></div><small>Visualização simplificada</small></div><PlotCanvas snapshot={previewSnapshot} focusedAllocationId={focusedAllocationId} selectedPlotId={selectedPlot ? selectedPlot.row + ':' + selectedPlot.col : ''} onSelectPlot={setSelectedPlot} /></div>
             <aside className="map-trial-browser"><div className="map-trial-heading"><div><h3>Ensaios nesta pasta</h3><small>Escolha um ensaio para destacar suas parcelas.</small></div><button className="text-action" disabled={locked} onClick={() => openEditor(false)}>Editar</button></div><div className="map-trial-filters"><input value={trialSearch} onChange={(event) => setTrialSearch(event.target.value)} placeholder="Buscar ensaio" aria-label="Buscar ensaio" /><select value={groupFilter} onChange={(event) => setGroupFilter(event.target.value)} aria-label="Filtrar ensaios por tipo"><option>Todos</option>{mapTrialGroups.map((group) => <option key={group}>{group}</option>)}</select></div><div className="map-trial-list">{filteredTrials.slice(0, 120).map((trial, index) => { const allocation = previewSnapshot?.allocations?.find((item) => item.name === trial.name); const color = allocation?.color ?? defaultTrialMapColor({ name: trial.name, type: trial.type }) ?? fallbackPalette[index % fallbackPalette.length]; const isFocused = focusedTrialId === trial.id; const quality = activities.find((item) => item.trial === trial.id && item.qualityClass)?.qualityClass; return <article className={isFocused ? 'active' : ''} key={trial.id}><button className="map-trial-select" onClick={() => chooseTrial(trial)}><i style={{ background: color }} /><span><b>{trial.name}</b><small>{trial.id} · {trial.plots} parcelas · {quality ?? trial.status}</small></span></button><button className="map-trial-open" onClick={() => onTrial(trial)} aria-label={'Abrir ensaio ' + trial.name}>Abrir</button></article>; })}{filteredTrials.length > 120 && <small className="map-trial-limit">Mostrando 120 ensaios. Use a busca para refinar.</small>}{!filteredTrials.length && <p className="empty-copy">Nenhum ensaio encontrado nesta pasta.</p>}</div></aside></section>
-          {previewSnapshot && selectedPlot && <section className="selected-map-plot"><span><small>PARCELA SELECIONADA</small><b>{selectedPlot.plotId}</b></span><span><small>ENSAIO</small><b>{selectedPlotTrial?.name ?? selectedPlotAllocation?.name ?? 'Sem ensaio'}</b></span><span><small>GENÓTIPO</small><b>{selectedPlot.genotype || '—'}</b></span><span><small>GENEALOGIA</small><b>{selectedPlot.genealogy || '—'}</b></span><span><small>POSIÇÃO</small><b>Linha {selectedPlot.row} · Coluna {selectedPlot.col}</b></span></section>}
+          {previewSnapshot && selectedPlot && <section className="plot-control-detail"><header className="plot-control-identity"><span><small>PARCELA SELECIONADA</small><b>{selectedPlot.plotId}</b></span><span><small>ENSAIO</small><b>{selectedPlotTrial?.name ?? selectedPlotAllocation?.name ?? 'Sem ensaio'}</b></span><span><small>GENÓTIPO</small><b>{selectedPlot.genotype || '—'}</b></span><span><small>GENEALOGIA</small><b>{selectedPlot.genealogy || '—'}</b></span><span><small>POSIÇÃO</small><b>Linha {selectedPlot.row} · Coluna {selectedPlot.col}</b></span></header><div className="plot-control-columns"><section className="plot-control-card"><h3>Dados vinculados pelo PlotID</h3>{latestPlotUpload?.data ? <><small>{latestPlotUpload.fileName} · {new Date(latestPlotUpload.recordedAt).toLocaleString('pt-BR')}</small><dl className="plot-data-table">{Object.entries(latestPlotUpload.data).map(([field, value]) => <div key={field}><dt>{field}</dt><dd>{value}</dd></div>)}</dl></> : <p className="empty-copy">Nenhuma informação de planilha foi vinculada a esta parcela.</p>}</section><section className="plot-control-card"><h3>Registrar ocorrência ou anotação</h3><label>Tipo<select disabled={locked || savingPlotControl} value={controlNoteKind} onChange={(event) => setControlNoteKind(event.target.value as IssueKind)}><option value="Observação">Observação</option><option value="Alerta">Alerta</option><option value="Troca de genótipo">Troca de material</option><option value="Falha de semeadura">Falha de semeadura</option><option value="Linha entupida">Linha entupida</option><option value="Fitotoxidez">Fitotoxidez</option><option value="Parcela perdida">Parcela perdida</option><option value="Passada de pulverizador">Passada de pulverizador</option><option value="Outro">Outro</option></select></label>{controlNoteKind === 'Troca de genótipo' && <label>Material substituto<input disabled={locked || savingPlotControl} value={replacementGenotype} onChange={(event) => setReplacementGenotype(event.target.value)} placeholder="Novo material ou genótipo" /></label>}<label>Anotação<textarea disabled={locked || savingPlotControl} value={controlNote} onChange={(event) => setControlNote(event.target.value)} placeholder="Registre o que aconteceu nesta parcela" /></label><button className="primary-button" disabled={locked || savingPlotControl || !controlNote.trim()} onClick={() => void savePlotAnnotation()}>{savingPlotControl ? 'Salvando…' : 'Adicionar ao histórico'}</button></section></div><section className="plot-control-history"><h3>Histórico da parcela ({selectedPlotHistory.length})</h3>{selectedPlotHistory.length ? <div>{[...selectedPlotHistory].reverse().slice(0,40).map((entry) => <article key={entry.id}><div><b>{entry.kind}</b><time>{new Date(entry.recordedAt).toLocaleString('pt-BR')}</time></div><p>{entry.note}</p>{entry.fileName && <small>Planilha: {entry.fileName}</small>}{entry.data && <details><summary>Ver dados deste upload ({Object.keys(entry.data).length} campos)</summary><dl className="plot-data-table">{Object.entries(entry.data).map(([field, value]) => <div key={field}><dt>{field}</dt><dd>{value}</dd></div>)}</dl></details>}</article>)}</div> : <p className="empty-copy">Uploads e anotações feitos para esta parcela aparecerão aqui.</p>}</section></section>}
         </>}
       </>}</div>
     </div>
