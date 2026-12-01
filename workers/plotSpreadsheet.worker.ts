@@ -14,7 +14,8 @@ workerScope.onmessage = async (event) => {
     if (!sheet) throw new Error('A planilha de controle não possui abas visíveis.');
     const headerRow = sheet.getRow(1);
     if (headerRow.cellCount > 500) throw new Error('A aba tem mais de 500 colunas. Separe as informações em uma aba de controle mais enxuta.');
-    const rawHeaders = (headerRow.values as unknown[]).slice(1).map((value) => spreadsheetText(headerRow.getCell((headerRow.values as unknown[]).indexOf(value))));
+    const headerValues = (headerRow.values as unknown[]).slice(1);
+    const rawHeaders = headerValues.map((_value, index) => spreadsheetText(headerRow.getCell(index + 1)));
     const headers: string[] = [];
     const usedHeaders = new Map<string, number>();
     rawHeaders.forEach((raw, index) => {
