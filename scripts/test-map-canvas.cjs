@@ -1,0 +1,13 @@
+const assert = require('node:assert/strict');
+const load = require('./load-typescript.cjs')();
+const { locateMapCell } = load('lib/mapCanvasGeometry.ts');
+const assertCell = (actual, expected, message) => assert.equal(JSON.stringify(actual), JSON.stringify(expected), message);
+const base = { width: 100, height: 100, scale: 3, totalX: 34, totalY: 11, maxRow: 2, maxCol: 3, plotLength: 10, plotWidth: 5, gapLength: 2, gapWidth: 1, rotation: 0, flipX: false, flipY: false };
+assertCell(locateMapCell(14, 59, base), { row: 1, col: 1 }, 'top-left plot');
+assertCell(locateMapCell(86, 41, base), { row: 2, col: 3 }, 'bottom-right plot');
+assert.equal(locateMapCell(30.5, 59, base), null, 'gaps do not select adjacent plots');
+assertCell(locateMapCell(41, 14, { ...base, rotation: Math.PI / 2 }), { row: 1, col: 1 }, 'rotated plot');
+assertCell(locateMapCell(86, 59, { ...base, flipX: true }), { row: 1, col: 1 }, 'horizontal flip');
+assertCell(locateMapCell(14, 41, { ...base, flipY: true }), { row: 1, col: 1 }, 'vertical flip');
+assert.equal(locateMapCell(0, 0, base), null);
+console.log('Lightweight map canvas hit-testing passed for rotation, flips, boundaries, and gaps.');
