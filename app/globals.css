@@ -746,3 +746,7 @@ button,input,select,textarea { font-family:Calibri,"Segoe UI",Arial,sans-serif; 
   .dashboard-network-summary { padding: 16px; }
   .dashboard-network-map .leaflet-map { height: 390px; }
 }
+
+.layout-legend.editable>span { gap:7px; }
+.layout-legend.editable input[type="color"] { width:25px; min-width:25px; height:25px; padding:2px; border:1px solid #cfd7d0; border-radius:6px; background:white; cursor:pointer; }
+.layout-legend.editable input[type="color"]:disabled { opacity:.55; cursor:not-allowed; }

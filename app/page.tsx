@@ -676,10 +676,13 @@ export default function Home() {
   function finalizeLayoutPlanning(payload: LayoutFinalization) {
     if (activeHarvest?.status === 'Encerrada') throw new Error('Safra encerrada. Reabra-a antes de salvar o croqui.');
     const current: HarvestSnapshot = { locations, trials: allTrials, schedule, activities, source: readJson('field-wheat-unified-source-v1', []), updatedAt: lastUpdated };
+    const mapTrials = current.trials.filter((trial) => trial.locationId === payload.location.id && trial.mapId === payload.mapId);
+    const nextTrialKeys = new Set(payload.allocations.flatMap((allocation) => [allocation.name, `${allocation.id}-${payload.location.id}-${payload.mapId}`]));
+    const preservedCount = mapTrials.filter((trial) => !nextTrialKeys.has(trial.name) && !nextTrialKeys.has(trial.id) && current.activities.some((activity) => activity.trial === trial.id)).length;
     const snapshot = buildFieldPlanning(payload, current, activityTemplates, { program: (programId === 'Brasil' ? 'U' : programId) as 'U' | 'K' | 'X', rha: rhaCode(payload.location.rha || payload.location.region), harvestName: activeHarvest?.name ?? '' });
     const nextHarvests = saveHarvestBundle(activeHarvestId, snapshot, harvests, payload.storageUpdates);
     setLocations(snapshot.locations); setTrials(snapshot.trials); setRegisteredTrials([]); setSchedule(snapshot.schedule); setActivities(snapshot.activities); setHarvests(nextHarvests); setLastUpdated(snapshot.updatedAt);
-    setToast('Mapa, ensaios e planejamento salvos.'); setTimeout(() => setToast(''), 4500);
+    setToast(preservedCount ? `Mapa salvo. ${preservedCount} ensaio(s) com registros foram preservados.` : 'Mapa, ensaios e planejamento salvos.'); setTimeout(() => setToast(''), 4500);
   }
 
   function addManagedLocation(input: { code: string; name: string; city: string; uf: string; region: string; lat: number; lng: number }) {

@@ -19,6 +19,27 @@ assert.equal(complete.allocations.length, 1); assert.equal(complete.allocations[
 const { buildFieldPlanning } = load('lib/fieldPlanning.ts');
 const draftPlan = buildFieldPlanning({ ...initial, mapId: 'mapa-1', mapName: 'Coleções', areaType: 'Coleções', location: { id: 'QA', name: 'QA', city: 'Teste', lat: -28, lng: -52 }, plannedSowingDate: '2026-11-10', fileName: 'mapa.xlsx', plotIssues: {} }, { locations: [], trials: [], schedule: [], activities: [], source: [], updatedAt: '' }, [], { program: 'U', rha: 'RHA I', harvestName: '2026' });
 assert.equal(draftPlan.locations[0].plots, 2); assert.equal(draftPlan.trials[0].name, 'Coleções');
+const priorId = 'LEGACY-QA-mapa-1';
+const legacySnapshot = {
+  locations: [],
+  trials: [{ id: priorId, name: 'Ensaio legado', type: 'Coleções', mapId: 'mapa-1', locationId: 'QA', plots: 1 }],
+  schedule: [{ id: 'legacy-plan', trialId: priorId, locationId: 'QA', activity: 'Avaliação', status: 'Planejado' }],
+  activities: [{ id: 'legacy-activity', trial: priorId, activity: 'Emergência' }],
+  source: [{ local_codigo: 'QA', mapa_id: 'mapa-1', ensaio_codigo: priorId, ensaio_nome: 'Ensaio legado' }],
+  updatedAt: '',
+};
+const editedPayload = { ...initial, mapId: 'mapa-1', mapName: 'Coleções', areaType: 'Coleções', location: { id: 'QA', name: 'QA', city: 'Teste', lat: -28, lng: -52 }, plannedSowingDate: '2026-11-10', fileName: 'mapa.xlsx', plotIssues: {} };
+const editedSnapshot = buildFieldPlanning(editedPayload, legacySnapshot, [], { program: 'U', rha: 'RHA I', harvestName: '2026' });
+assert.ok(editedSnapshot.trials.some((trial) => trial.id === priorId), 'trial with activity records is kept when omitted from edited map');
+assert.ok(editedSnapshot.trials.some((trial) => trial.name === 'Coleções'), 'newly configured trial is saved alongside protected trial');
+assert.ok(editedSnapshot.schedule.some((plan) => plan.id === 'legacy-plan' && plan.trialId === priorId), 'existing schedule remains linked to protected trial');
+assert.ok(editedSnapshot.source.some((row) => row.ensaio_codigo === priorId), 'source row remains linked to protected trial');
+const { defaultTrialMapColor } = load('lib/trialMapColors.ts');
+assert.equal(defaultTrialMapColor({ name: 'VCU_P' }), '#2563eb');
+assert.equal(defaultTrialMapColor({ name: 'PRYT_P_K26' }), '#f97316');
+assert.equal(defaultTrialMapColor({ name: 'EYT_T' }), '#16a34a');
+assert.equal(defaultTrialMapColor({ name: 'Segregantes' }), '#9333ea');
+assert.equal(defaultTrialMapColor({ name: 'Ensaio experimental' }), undefined);
 const entries = [{ plotId: '001', trial: 'A', genotype: 'G1' }, { plotId: '001', trial: 'A', genotype: 'G2' }];
 const result = generateListLayout(entries, { rows: 1, width: 1.2, length: 6, strip: 12 });
 assert.equal(result.plots.length, 2); assert.equal(duplicatePlotIds(result.plots).join(','), '001');
