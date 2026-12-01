@@ -829,3 +829,56 @@ button,input,select,textarea { font-family:Calibri,"Segoe UI",Arial,sans-serif; 
 .light-map-editor-loading { position:fixed; inset:0; z-index:1000; display:grid; place-items:center; background:rgba(20,35,28,.35); color:white; font-weight:700; }
 @media (max-width:1050px) { .map-workspace-grid { grid-template-columns:1fr; }.map-trial-list { max-height:340px; } }
 @media (max-width:760px) { .map-management-heading { flex-direction:column; }.map-management-actions { width:100%; }.map-management-actions>* { flex:1; }.map-management-layout { grid-template-columns:1fr; }.map-location-list { display:flex; max-height:none; overflow:auto; }.map-location-list>button { flex:0 0 190px; }.map-folder-toolbar { align-items:flex-start; flex-direction:column; }.map-folder-toolbar>label { min-width:100%; width:100%; }.map-workspace-summary { gap:5px; }.map-workspace-summary>span { font-size:11px; padding:5px; }.map-workspace-summary>button { width:100%; margin-left:0; }.light-map-panel { grid-template-rows:auto minmax(280px,1fr); }.light-map-canvas-wrap,.light-map-canvas-wrap canvas { min-height:280px; }.map-trial-filters { grid-template-columns:1fr; } }
+
+.plot-control-toolbar,.map-visual-config,.plot-control-detail { min-width:0; border:1px solid var(--line); border-radius:12px; background:#fff; }
+.plot-control-toolbar { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:8px 14px; padding:13px; }
+.plot-control-toolbar>div { display:grid; gap:4px; }
+.plot-control-toolbar>div b { color:var(--ink); }
+.plot-control-toolbar>div small,.plot-control-toolbar>p { color:var(--muted); margin:0; font-size:12px; line-height:1.45; }
+.plot-control-toolbar>p { grid-column:1/-1; overflow-wrap:anywhere; }
+.plot-control-toolbar>p[role="alert"] { color:#8b3e31; }
+.plot-control-upload { position:relative; display:inline-flex; align-items:center; justify-content:center; min-height:40px; padding:8px 13px; border:1px solid #c9d9ca; border-radius:8px; background:#edf5ed; color:#24543d; font-weight:750; cursor:pointer; }
+.plot-control-upload:hover { background:#e2efe3; }
+.plot-control-upload input { position:absolute; width:1px; height:1px; overflow:hidden; opacity:0; }
+.map-visual-config { padding:0 13px 12px; }
+.map-visual-config>summary { padding:13px 0; color:var(--ink); font-weight:750; cursor:pointer; }
+.map-visual-config-body { display:grid; gap:12px; }
+.map-visual-check { display:flex; align-items:center; gap:8px; color:#455a4d; font-size:13px; }
+.map-visual-colors { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:7px; }
+.map-visual-colors>label { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; padding:7px 9px; border:1px solid #e4e9e3; border-radius:8px; color:#455a4d; font-size:12px; }
+.map-visual-colors>label span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.map-visual-colors input[type="color"] { width:30px; height:27px; padding:2px; border:1px solid #ccd5cc; border-radius:5px; background:white; cursor:pointer; }
+.plot-control-detail { display:grid; gap:13px; padding:14px; background:#f9fbf8; }
+.plot-control-identity { display:flex; flex-wrap:wrap; gap:12px; padding-bottom:11px; border-bottom:1px solid #e2e8e1; }
+.plot-control-identity>span { display:grid; gap:4px; min-width:105px; }
+.plot-control-identity small { color:var(--muted); font-size:10px; font-weight:800; letter-spacing:.04em; }
+.plot-control-identity b { color:var(--ink); font-size:13px; }
+.plot-control-columns { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(260px,.9fr); gap:12px; align-items:start; }
+.plot-control-card { display:grid; gap:9px; min-width:0; padding:12px; border:1px solid #e2e8e1; border-radius:10px; background:white; }
+.plot-control-card h3,.plot-control-history h3 { margin:0; color:var(--ink); font-size:15px; }
+.plot-control-card>small { color:var(--muted); }
+.plot-control-card>label { display:grid; gap:5px; color:#455a4d; font-size:12px; font-weight:700; }
+.plot-control-card select,.plot-control-card input,.plot-control-card textarea { width:100%; min-height:38px; padding:8px 9px; border:1px solid #d7dfd8; border-radius:7px; background:white; color:var(--ink); font:inherit; }
+.plot-control-card textarea { min-height:82px; resize:vertical; }
+.plot-data-table { display:grid; gap:0; margin:0; max-height:360px; overflow:auto; border:1px solid #e6ebe5; border-radius:8px; }
+.plot-data-table>div { display:grid; grid-template-columns:minmax(120px,.7fr) minmax(0,1.3fr); gap:9px; padding:7px 9px; border-bottom:1px solid #edf0ec; }
+.plot-data-table>div:last-child { border-bottom:0; }
+.plot-data-table dt { color:var(--muted); overflow-wrap:anywhere; font-size:12px; }
+.plot-data-table dd { margin:0; color:var(--ink); overflow-wrap:anywhere; font-size:12px; font-weight:600; }
+.plot-control-history { display:grid; gap:9px; }
+.plot-control-history>div { display:grid; gap:7px; max-height:430px; overflow:auto; }
+.plot-control-history article { display:grid; gap:5px; padding:10px; border:1px solid #e3e9e2; border-radius:8px; background:white; }
+.plot-control-history article>div { display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
+.plot-control-history article time,.plot-control-history article>small { color:var(--muted); font-size:11px; }
+.plot-control-history article p { margin:0; color:#455a4d; font-size:13px; line-height:1.45; }
+.plot-control-history article details>summary { margin:7px 0; color:var(--forest); font-size:12px; cursor:pointer; }
+.layout-upload-notice { display:grid; gap:5px; padding:11px; border:1px dashed #cbd9ce; border-radius:9px; background:#f4f8f3; }
+.layout-upload-notice b { color:var(--forest); font-size:13px; }
+.layout-upload-notice small { color:var(--muted); line-height:1.45; }
+@media (max-width:760px) {
+  .plot-control-toolbar { grid-template-columns:1fr; }
+  .plot-control-upload { width:100%; }
+  .plot-control-columns { grid-template-columns:1fr; }
+  .plot-data-table>div { grid-template-columns:minmax(90px,.65fr) minmax(0,1.35fr); }
+  .plot-control-history article>div { align-items:flex-start; flex-direction:column; }
+}
