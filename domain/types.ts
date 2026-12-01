@@ -21,7 +21,7 @@ export type NetworkLocation = {
   weather?: LocationWeather;
 };
 
-export type Screen = 'dashboard' | 'mapa' | 'clima' | 'ensaios' | 'planejamento' | 'rotas' | 'operacional' | 'campo' | 'atividade' | 'historico' | 'usuarios' | 'cadastros' | 'detalhe';
+export type Screen = 'dashboard' | 'mapa' | 'clima' | 'ensaios' | 'planejamento' | 'rotas' | 'operacional' | 'campo' | 'atividade' | 'historico' | 'usuarios' | 'cadastros' | 'mapas' | 'detalhe';
 
 export type ActivityStream = 'operational' | 'field';
 
