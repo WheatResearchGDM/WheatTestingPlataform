@@ -335,8 +335,8 @@ export default function MapManagementWorkspace({ harvestId, locations, trials, a
       const history = { ...(previewSnapshot.plotHistory ?? {}), [key]: [...(previewSnapshot.plotHistory?.[key] ?? []), event] };
       const issue = { kind: controlNoteKind, note: controlNote.trim(), replacementGenotype: event.replacementGenotype, updatedAt: recordedAt };
       const plotIssues = { ...(previewSnapshot.plotIssues ?? {}), [key]: issue };
-      const plots = controlNoteKind === 'Troca de genótipo' && event.replacementGenotype
-        ? previewSnapshot.plots?.map((plot) => plot.row === selectedPlot.row && plot.col === selectedPlot.col ? { ...plot, genotype: event.replacementGenotype! } : plot)
+      const plots = previewSnapshot.plots && controlNoteKind === 'Troca de genótipo' && event.replacementGenotype
+        ? previewSnapshot.plots.map((plot) => plot.row === selectedPlot.row && plot.col === selectedPlot.col ? { ...plot, genotype: event.replacementGenotype! } : plot)
         : previewSnapshot.plots;
       await persistSnapshot({ ...previewSnapshot, plots, plotIssues, plotHistory: history });
       setControlNote(''); setReplacementGenotype('');
