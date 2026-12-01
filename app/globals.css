@@ -882,3 +882,31 @@ button,input,select,textarea { font-family:Calibri,"Segoe UI",Arial,sans-serif; 
   .plot-data-table>div { grid-template-columns:minmax(90px,.65fr) minmax(0,1.35fr); }
   .plot-control-history article>div { align-items:flex-start; flex-direction:column; }
 }
+
+.plot-control-tabs { display:flex; align-items:center; gap:7px; flex-wrap:wrap; }
+.plot-control-tabs button { min-height:36px; padding:7px 11px; border:1px solid #d8e1d8; border-radius:8px; background:white; color:#42564a; font-weight:650; cursor:pointer; }
+.plot-control-tabs button.active { border-color:#8cad91; background:#e9f2e9; color:#214d36; }
+.plot-control-tabs>span { margin-left:auto; color:var(--muted); font-size:12px; }
+.plot-control-sheet { min-width:0; border:1px solid var(--line); border-radius:12px; background:white; overflow:hidden; }
+.plot-control-sheet-head { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:13px; border-bottom:1px solid #e6ebe5; }
+.plot-control-sheet-head h3 { margin:0 0 4px; color:var(--ink); font-size:16px; }
+.plot-control-sheet-head small { color:var(--muted); }
+.plot-control-sheet-head input { min-height:38px; width:min(340px,45%); padding:8px 10px; border:1px solid #d7dfd8; border-radius:8px; background:white; }
+.plot-control-table-wrap { max-height:560px; overflow:auto; }
+.plot-control-sheet table { width:100%; border-collapse:collapse; font-size:12px; }
+.plot-control-sheet th { position:sticky; top:0; z-index:1; padding:9px; background:#f3f7f2; color:#455a4d; text-align:left; white-space:nowrap; }
+.plot-control-sheet td { max-width:260px; padding:8px 9px; border-top:1px solid #edf0ec; color:var(--ink); vertical-align:top; }
+.plot-control-sheet tr.active td { background:#edf5ed; }
+.plot-control-sheet td>small { display:block; margin-top:3px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; }
+.plot-id-link { padding:0; border:0; background:none; color:#24543d; font-weight:800; cursor:pointer; }
+.plot-control-sheet td:nth-child(4) { min-width:200px; }
+.plot-table-chip { display:inline-block; margin:0 4px 4px 0; padding:3px 5px; border-radius:5px; background:#f0f4ef; color:#42564a; overflow-wrap:anywhere; }
+.plot-table-chip b { color:#263f30; }
+@media (max-width:760px) {
+  .plot-control-tabs { display:grid; grid-template-columns:1fr 1fr; }
+  .plot-control-tabs>span { grid-column:1/-1; margin:0; }
+  .plot-control-sheet-head { align-items:stretch; flex-direction:column; }
+  .plot-control-sheet-head input { width:100%; }
+  .plot-control-table-wrap { max-height:520px; }
+  .plot-control-sheet table { min-width:760px; }
+}
