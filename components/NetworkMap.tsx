@@ -76,7 +76,7 @@ export default function NetworkMap({
         >
           <Tooltip permanent direction="top" offset={[0, -10]} opacity={1} className="map-location-label">
             <b>{location.name.replace(/\s*-?\s*RS$/i, '')}</b>
-            <small>{location.weather ? `${location.weather.temperature.toFixed(1)}°C · ${location.weather.condition}` : `${location.trials} ensaios`}</small>
+            <small>{location.trialGroups?.length ? location.trialGroups.join(' · ') : location.weather ? `${location.weather.temperature.toFixed(1)}°C · ${location.weather.condition}` : `${location.trials} ensaios`}</small>
           </Tooltip>
           <Popup>
             <div className="map-popup">
@@ -84,6 +84,7 @@ export default function NetworkMap({
               <strong>{location.name}</strong>
               <span>{location.city} · RS</span>
               <div><b>{location.trials}</b> ensaios · <b>{location.plots}</b> parcelas</div>
+              {location.trialGroups?.length ? <div><b>Grupos no filtro:</b> {location.trialGroups.join(' · ')}</div> : null}
               {location.plantedPercent !== undefined && <div><b>{location.plantedPercent}%</b> semeados · {location.phenologicalStage}</div>}
               {location.alertCount !== undefined && <div><b>{location.alertCount}</b> alerta(s) de campo</div>}
               {location.weather && <div className="map-weather-summary"><b>{location.weather.temperature.toFixed(1)}°C · {location.weather.condition}</b><small>Média das fontes · chuva {location.weather.precipitation.toFixed(1)} mm</small>{location.weather.sources.map((source) => <span key={source.id}><strong>{source.name}</strong>{source.available ? `${source.temperature.toFixed(1)}°C · ${source.condition} · ${source.precipitation.toFixed(1)} mm` : 'Indisponível'}</span>)}</div>}
