@@ -162,8 +162,11 @@ export default function MapManagementWorkspace({ harvestId, locations, trials, a
   const [savingPlotControl, setSavingPlotControl] = useState(false);
   const [colorDrafts, setColorDrafts] = useState<Record<string, string>>({});
   const [showIdsDraft, setShowIdsDraft] = useState(false);
+  const controlAbortRef = useRef<AbortController | null>(null);
   const [controlView, setControlView] = useState<'map' | 'table'>('map');
   const [plotSearch, setPlotSearch] = useState('');
+
+  useEffect(() => () => { controlAbortRef.current?.abort(); }, []);
 
   const selectedLocation = locations.find((location) => location.id === selectedLocationId) ?? locations[0] ?? null;
   const filteredLocations = useMemo(() => locations.filter((location) => (location.name + ' ' + location.id + ' ' + location.city).toLowerCase().includes(locationSearch.toLowerCase())), [locations, locationSearch]);
@@ -273,11 +276,12 @@ export default function MapManagementWorkspace({ harvestId, locations, trials, a
   async function importControlSheet(file?: File) {
     if (!file || !previewSnapshot?.plots?.length || !selectedLocation || locked || controlImporting || savingPlotControl) return;
     const sourceSnapshot = previewSnapshot;
+    const controller = new AbortController(); controlAbortRef.current = controller;
     setControlImporting(true); setControlImportError(''); setControlImportStatus('Lendo o arquivo em segundo plano…');
     try {
       const result = await linkSpreadsheetToPlots(file, sourceSnapshot.plots.map((plot) => plot.plotId), (processed, total) => {
         setControlImportStatus('Lendo linhas da planilha… ' + Math.round(processed / Math.max(1, total) * 100) + '%');
-      });
+      }, controller.signal);
       const history = { ...(sourceSnapshot.plotHistory ?? {}) };
       const recordedAt = new Date().toISOString();
       let linkedParcels = 0;
@@ -310,7 +314,7 @@ export default function MapManagementWorkspace({ harvestId, locations, trials, a
     } catch (error) {
       setControlImportError(error instanceof Error ? error.message : 'Não foi possível vincular a planilha.');
       setControlImportStatus('');
-    } finally { setControlImporting(false); }
+    } finally { if (controlAbortRef.current === controller) controlAbortRef.current = null; setControlImporting(false); }
   }
 
   async function savePlotAnnotation() {
