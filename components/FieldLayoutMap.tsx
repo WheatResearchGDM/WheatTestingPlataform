@@ -7,7 +7,7 @@ import { MapContainer, Marker, Polygon, TileLayer, Tooltip, useMap, useMapEvents
 import type { LayoutPlot, MapStyle, TrialAllocation, IssueKind, PlotIssue, PlotHistoryEntry, LayoutSettings, AreaMetadata, LayoutSnapshot, LayoutFinalization } from '../domain/layout';
 export type { LayoutPlot, LayoutFinalization, PlotIssue, TrialAllocation } from '../domain/layout';
 import LayoutMovePreview from './LayoutMovePreview';
-import { parsePlantingSheet, spreadsheetText } from '../lib/plantingImport';
+import { parsePlantingSheet } from '../lib/plantingImport';
 import { trialSilhouettes } from '../lib/layoutGeometry';
 import { duplicatePlotIds, plotCellKey, plotIssueFor } from '../lib/plotIdentity';
 import { normalizePlotId } from '../lib/plotDataLink';
