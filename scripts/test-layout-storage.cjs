@@ -13,6 +13,7 @@ const mapSource = fs.readFileSync(require('node:path').join(__dirname, '../lib/m
 vm.runInNewContext(ts.transpileModule(mapSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, mapSandbox);
 const index = mapSandbox.exports.mapCatalogIndex(snapshot);
 assert.equal(index[0].plots, null, 'the synchronous map index must not keep full plot geometry');
+assert.equal(mapSandbox.exports.MAP_STORAGE_LIMIT_BYTES, 2 * 1024 ** 3, 'each location has a 2 GiB map-storage cap');
 assert.equal(JSON.stringify(index[0].metadata), JSON.stringify(snapshot[0].metadata));
 const { generateListLayout } = load('../lib/listLayout.ts');
 const entries = Array.from({ length: 24 }, (_, i) => ({ plotId: String(i + 1), trial: i < 22 ? 'A' : 'B', genotype: `G${i}` }));

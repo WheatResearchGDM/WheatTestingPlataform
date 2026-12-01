@@ -2,7 +2,7 @@ import { parseLayout, stringifyLayout } from './layoutStorage';
 
 const DATABASE = 'field-wheat-map-storage-v1';
 const STORE = 'catalogs';
-const LIMIT_BYTES = 5 * 1024 * 1024 * 1024;
+export const MAP_STORAGE_LIMIT_BYTES = 2 * 1024 * 1024 * 1024;
 
 type CatalogRecord = { key: string; harvestId: string; locationId: string; value: string; bytes: number; updatedAt: string };
 
@@ -48,7 +48,7 @@ export async function readMapCatalog<T>(harvestId: string, locationId: string): 
   } finally { db.close(); }
 }
 
-/** Persist one location's catalogs in IndexedDB, with a 5 GiB aggregate location cap. */
+/** Persist one location's catalogs in IndexedDB, with a 2 GiB aggregate location cap. */
 export async function writeMapCatalog(harvestId: string, locationId: string, value: unknown): Promise<{ usedBytes: number; limitBytes: number }> {
   const serialized = stringifyLayout(value);
   const bytes = new TextEncoder().encode(serialized).byteLength;
@@ -63,9 +63,9 @@ export async function writeMapCatalog(harvestId: string, locationId: string, val
     const old = all.find((record) => record.key === key);
     const currentLocationBytes = all.filter((record) => record.locationId === locationId).reduce((sum, record) => sum + record.bytes, 0);
     const usedBytes = currentLocationBytes - (old?.bytes ?? 0) + bytes;
-    if (usedBytes > LIMIT_BYTES) {
+    if (usedBytes > MAP_STORAGE_LIMIT_BYTES) {
       tx.abort();
-      throw new Error('Este local atingiu o limite configurado de 5 GB para mapas. Exclua ou exporte mapas antigos antes de salvar.');
+      throw new Error('Este local atingiu o limite configurado de 2 GB para mapas. Exclua ou exporte mapas antigos antes de salvar.');
     }
     const delta = Math.max(0, bytes - (old?.bytes ?? 0));
     if (estimate?.quota !== undefined && estimate.usage !== undefined && estimate.usage + delta > estimate.quota) {
@@ -78,7 +78,7 @@ export async function writeMapCatalog(harvestId: string, locationId: string, val
       tx.onerror = () => reject(tx.error ?? new Error('Falha ao salvar o mapa.'));
       tx.onabort = () => reject(tx.error ?? new Error('O navegador cancelou o salvamento por falta de espaço.'));
     });
-    return { usedBytes, limitBytes: LIMIT_BYTES };
+    return { usedBytes, limitBytes: MAP_STORAGE_LIMIT_BYTES };
   } catch (error) {
     throw new Error(quotaMessage(error), { cause: error });
   } finally { db.close(); }
@@ -94,7 +94,7 @@ export async function getLocationMapUsage(locationId: string): Promise<{ usedByt
   try {
     const tx = db.transaction(STORE, 'readonly');
     const all = await requestResult(tx.objectStore(STORE).getAll()) as CatalogRecord[];
-    return { usedBytes: all.filter((record) => record.locationId === locationId).reduce((sum, record) => sum + record.bytes, 0), limitBytes: LIMIT_BYTES };
+    return { usedBytes: all.filter((record) => record.locationId === locationId).reduce((sum, record) => sum + record.bytes, 0), limitBytes: MAP_STORAGE_LIMIT_BYTES };
   } finally { db.close(); }
 }
 
