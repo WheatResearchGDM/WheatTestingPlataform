@@ -4,12 +4,13 @@ import type { Workbook } from 'exceljs';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { divIcon } from 'leaflet';
 import { MapContainer, Marker, Polygon, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet';
-import type { LayoutPlot, MapStyle, TrialAllocation, IssueKind, PlotIssue, LayoutSettings, AreaMetadata, LayoutSnapshot, LayoutFinalization } from '../domain/layout';
+import type { LayoutPlot, MapStyle, TrialAllocation, IssueKind, PlotIssue, PlotHistoryEntry, LayoutSettings, AreaMetadata, LayoutSnapshot, LayoutFinalization } from '../domain/layout';
 export type { LayoutPlot, LayoutFinalization, PlotIssue, TrialAllocation } from '../domain/layout';
 import LayoutMovePreview from './LayoutMovePreview';
-import { parsePlantingSheet, spreadsheetText } from '../lib/plantingImport';
+import { parsePlantingSheet } from '../lib/plantingImport';
 import { trialSilhouettes } from '../lib/layoutGeometry';
 import { duplicatePlotIds, plotCellKey, plotIssueFor } from '../lib/plotIdentity';
+import { normalizePlotId } from '../lib/plotDataLink';
 import { prepareLayout } from '../lib/prepareLayout';
 import { validateLayout } from '../lib/layoutValidation';
 import { writeStorageBatch } from '../lib/storage';
@@ -155,6 +156,7 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
   const [importError, setImportError] = useState('');
   const [allocations, setAllocations] = useState<TrialAllocation[]>(() => savedSnapshot?.allocations ?? []);
   const [plotIssues, setPlotIssues] = useState<Record<string, PlotIssue>>(() => savedSnapshot?.plotIssues ?? {});
+  const [plotHistory, setPlotHistory] = useState<Record<string, PlotHistoryEntry[]>>(() => savedSnapshot?.plotHistory ?? {});
   const [selectedPlotId, setSelectedPlotId] = useState('');
   const [allocationName, setAllocationName] = useState('');
   const [rangeStart, setRangeStart] = useState('');
@@ -249,8 +251,21 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
     const sheet = workbook.getWorksheet(name);
     if (!sheet) throw new Error('Selecione uma aba válida do Excel.');
     const neutralPlots = parsePlantingSheet(sheet, excelFillColor);
+    const oldByPlotId = new Map<string, LayoutPlot[]>();
+    plots.forEach((plot) => { const key = normalizePlotId(plot.plotId); if (!oldByPlotId.has(key)) oldByPlotId.set(key, []); oldByPlotId.get(key)!.push(plot); });
+    const nextHistory: Record<string, PlotHistoryEntry[]> = {};
+    const nextIssues: Record<string, PlotIssue> = {};
+    neutralPlots.forEach((plot) => {
+      const previous = oldByPlotId.get(normalizePlotId(plot.plotId))?.shift();
+      if (!previous) return;
+      const previousKey = plotCellKey(previous), nextKey = plotCellKey(plot);
+      const history = plotHistory[previousKey];
+      if (history?.length) nextHistory[nextKey] = history;
+      const issue = plotIssueFor(plotIssues, previous);
+      if (issue) nextIssues[nextKey] = issue;
+    });
     setSheetName(name); setGeneratedFromList(false); setWidthHorizontal(false);
-    setImportedPlots(neutralPlots); setAllocations([]); setPlotIssues({}); setSelectedPlotId('');
+    setImportedPlots(neutralPlots); setAllocations([]); setPlotIssues(nextIssues); setPlotHistory(nextHistory); setSelectedPlotId('');
     setTrialLabels({ PULV: 'Pista Pulverização', LNX: 'Linha auxiliar', UNASSIGNED: 'Parcelas sem ensaio' });
     setTrialVisibility({}); setFileName(source); setDirty(true); setImportError('');
     setFitBoundsToken((value) => value + 1);
@@ -283,26 +298,6 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
     } finally { if (request === importRequest.current) setImporting(false); }
   }
 
-  async function importPlotData(file?: File) {
-    if (!file || !isEditing || !importedPlots?.length) return;
-    const request = ++importRequest.current; const mapId = activeMapId;
-    setImporting(true); setImportError(''); setImportStatus('Vinculando dados pelo PlotID…');
-    try {
-      const { Workbook } = await import('exceljs'); const workbook = new Workbook(); await workbook.xlsx.load(await file.arrayBuffer());
-      if (request !== importRequest.current || mapId !== activeMapRef.current) return;
-      const sheet = workbook.worksheets[0]; if (!sheet) throw new Error('A planilha complementar não possui aba válida.');
-      const headers = (sheet.getRow(1).values as unknown[]).slice(1).map((value) => String(value ?? '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
-      const plotIndex = headers.findIndex((value) => ['plotid','plot_id','trat'].includes(value));
-      const genotypeIndex = headers.findIndex((value) => /genotipo|genotype|nome/.test(value));
-      const genealogyIndex = headers.findIndex((value) => /genealogia|genealogy|pedigree/.test(value));
-      if (plotIndex < 0) throw new Error('Inclua uma coluna PlotID (ou Trat) no arquivo complementar.');
-      const lookup = new Map<string, { genotype?: string; genealogy?: string }>();
-      sheet.eachRow((row, number) => { if (number === 1) return; const id = spreadsheetText(row.getCell(plotIndex + 1)); if (id) lookup.set(id, { genotype: genotypeIndex >= 0 ? spreadsheetText(row.getCell(genotypeIndex + 1)) : undefined, genealogy: genealogyIndex >= 0 ? spreadsheetText(row.getCell(genealogyIndex + 1)) : undefined }); });
-      let linked = 0; const updated = importedPlots.map((plot) => { const data = lookup.get(plot.plotId); if (!data) return plot; linked += 1; return { ...plot, genotype: data.genotype || plot.genotype, genealogy: data.genealogy || plot.genealogy }; });
-      setImportedPlots(updated); setDirty(true); setImportStatus(`${linked} de ${importedPlots.length} parcelas vinculadas pelo PlotID.`);
-    } catch (error) { setImportError(error instanceof Error ? error.message : 'Não foi possível ler o arquivo complementar.'); setImportStatus(''); } finally { if (request === importRequest.current) setImporting(false); }
-  }
-
   function currentSettings(): LayoutSettings { return { generatedFromList, widthHorizontal, plotLength, plotWidth, gapLength, gapWidth, rotation, flipX, flipY, mapStyle, showPlotIds, center, trialLabels, trialVisibility }; }
   async function saveLayout(startNew = false) {
     if (!isEditing || savingRef.current || importing) return;
@@ -315,7 +310,7 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
       const metadata: AreaMetadata = { city: city.trim(), areaType: category, plannedSowingDate, detectionThreshold, mapId: activeMapId, mapName: mapFolderName };
       const prepared = prepareLayout(importedPlots ?? [], allocations, category);
       const settings = { ...currentSettings(), trialLabels: { ...trialLabels, ...Object.fromEntries(prepared.allocations.map((item) => [item.id, item.name])) } };
-      const snapshot: LayoutSnapshot = { plots: prepared.plots, fileName, savedAt: saved, settings, allocations: prepared.allocations, plotIssues, metadata };
+      const snapshot: LayoutSnapshot = { plots: prepared.plots, fileName, savedAt: saved, settings, allocations: prepared.allocations, plotIssues, plotHistory, metadata };
       validateLayout(snapshot);
       const nextLayouts = [...savedLayouts.filter((item) => item.metadata?.mapId !== activeMapId), snapshot];
       const nextTypes = areaTypes.includes(category) ? areaTypes : [...areaTypes, category];
@@ -331,7 +326,7 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
       setImportStatus('Mapa e planejamento salvos.');
       // Keep the editor open; save actions remain in the fixed toolbar.
       if (startNew) {
-        workbookRef.current = null; setSheetNames([]); setSheetName(''); setActiveMapId('mapa-' + Date.now()); setSavedSnapshot(null); setImportedPlots([]); setFileName(''); setAllocations([]); setPlotIssues({}); setTrialLabels({}); setTrialVisibility({}); setSelectedPlotId(''); setSavedAt(''); setFolderName('Croqui ' + (nextLayouts.length + 1)); setImportStatus('Mapa anterior salvo. Carregue as parcelas do próximo mapa.');
+        workbookRef.current = null; setSheetNames([]); setSheetName(''); setActiveMapId('mapa-' + Date.now()); setSavedSnapshot(null); setImportedPlots([]); setFileName(''); setAllocations([]); setPlotIssues({}); setPlotHistory({}); setTrialLabels({}); setTrialVisibility({}); setSelectedPlotId(''); setSavedAt(''); setFolderName('Croqui ' + (nextLayouts.length + 1)); setImportStatus('Mapa anterior salvo. Carregue as parcelas do próximo mapa.');
       }
       setIsEditing(true);
     } catch (error) { setImportError(error instanceof Error ? error.message : 'Não foi possível salvar o mapa.'); }
@@ -342,7 +337,7 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
     const settings = { ...defaults, ...(snapshot?.settings ?? {}) };
     setImportedPlots(snapshot?.plots ?? []); setFileName(snapshot?.fileName ?? ''); setSavedAt(snapshot?.savedAt ?? '');
     setGeneratedFromList(settings.generatedFromList ?? false); setWidthHorizontal(settings.widthHorizontal ?? false); setPlotLength(settings.plotLength); setPlotWidth(settings.plotWidth); setGapLength(settings.gapLength); setGapWidth(settings.gapWidth); setRotation(settings.rotation); setFlipX(settings.flipX); setFlipY(settings.flipY); setMapStyle(settings.mapStyle); setShowPlotIds(settings.showPlotIds);
-    setCenter(settings.center); setCenterInput(`${settings.center[0].toFixed(6)}, ${settings.center[1].toFixed(6)}`); setTrialLabels(settings.trialLabels); setTrialVisibility(settings.trialVisibility); setAllocations(snapshot?.allocations ?? []); setPlotIssues(snapshot?.plotIssues ?? {}); setCity(snapshot?.metadata?.city ?? location.city.replace(/\s*-\s*[A-Z]{2}$/, '')); setAreaType(snapshot?.metadata?.areaType ?? 'Ensaios'); setPlannedSowingDate(snapshot?.metadata?.plannedSowingDate ?? ''); setDetectionThreshold(snapshot?.metadata?.detectionThreshold ?? 1); setFolderName(snapshot?.metadata?.mapName ?? ''); setSelectedPlotId(''); setDirty(false); setIsEditing(!readOnly);
+    setCenter(settings.center); setCenterInput(`${settings.center[0].toFixed(6)}, ${settings.center[1].toFixed(6)}`); setTrialLabels(settings.trialLabels); setTrialVisibility(settings.trialVisibility); setAllocations(snapshot?.allocations ?? []); setPlotIssues(snapshot?.plotIssues ?? {}); setPlotHistory(snapshot?.plotHistory ?? {}); setCity(snapshot?.metadata?.city ?? location.city.replace(/\s*-\s*[A-Z]{2}$/, '')); setAreaType(snapshot?.metadata?.areaType ?? 'Ensaios'); setPlannedSowingDate(snapshot?.metadata?.plannedSowingDate ?? ''); setDetectionThreshold(snapshot?.metadata?.detectionThreshold ?? 1); setFolderName(snapshot?.metadata?.mapName ?? ''); setSelectedPlotId(''); setDirty(false); setIsEditing(!readOnly);
   }
   function selectMap(mapId: string) { if ((dirty || movePending) && !window.confirm('Trocar de mapa sem salvar as alterações atuais?')) return; const snapshot = savedLayouts.find((item) => item.metadata?.mapId === mapId) ?? null; setActiveMapId(mapId); setSavedSnapshot(snapshot); restore(snapshot); }
   function newMap() { if ((dirty || movePending) && !window.confirm('Descartar as alterações não salvas e iniciar outro mapa? Use Salvar mapa e carregar outro para preservar este croqui.')) return; const id = `mapa-${Date.now()}`; setActiveMapId(id); setSavedSnapshot(null); restore(null); setFolderName('Croqui ' + (savedLayouts.length + 1)); setIsEditing(true); }
@@ -404,11 +399,20 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
   }
   function saveIssue() {
     if (!selectedPlotId || !issueNote.trim()) return;
-    setPlotIssues({ ...plotIssues, [selectedPlotId]: { kind: issueKind, note: issueNote.trim(), replacementGenotype: issueKind === 'Troca de genótipo' ? replacementGenotype.trim() : '', updatedAt: new Date().toISOString() } }); setDirty(true);
+    const recordedAt = new Date().toISOString();
+    const replacement = issueKind === 'Troca de genótipo' ? replacementGenotype.trim() : '';
+    const event: PlotHistoryEntry = { id: 'note-' + Date.now(), kind: issueKind, note: issueNote.trim(), replacementGenotype: replacement, recordedAt, source: 'manual' };
+    setPlotIssues({ ...plotIssues, [selectedPlotId]: { kind: issueKind, note: issueNote.trim(), replacementGenotype: replacement, updatedAt: recordedAt } });
+    setPlotHistory({ ...plotHistory, [selectedPlotId]: [...(plotHistory[selectedPlotId] ?? []), event] });
+    setDirty(true);
   }
   function clearIssue() {
     if (!selectedPlotId) return;
-    const next = { ...plotIssues }; if (selectedPlot && next[selectedPlot.plotId]) next[selectedPlotId] = { kind: 'Observação', note: '', cleared: true, updatedAt: new Date().toISOString() }; else delete next[selectedPlotId]; setPlotIssues(next); setIssueKind('Observação'); setIssueNote(''); setReplacementGenotype(''); setDirty(true);
+    const recordedAt = new Date().toISOString();
+    const next = { ...plotIssues }; delete next[selectedPlotId];
+    if (selectedPlot && next[selectedPlot.plotId]) { next[selectedPlotId] = { kind: 'Observação', note: '', cleared: true, updatedAt: recordedAt }; delete next[selectedPlot.plotId]; }
+    const event: PlotHistoryEntry = { id: 'clear-' + Date.now(), kind: 'Observação', note: 'Ocorrência ativa removida do mapa; o registro histórico foi preservado.', recordedAt, source: 'manual' };
+    setPlotIssues(next); setPlotHistory({ ...plotHistory, [selectedPlotId]: [...(plotHistory[selectedPlotId] ?? []), event] }); setIssueKind('Observação'); setIssueNote(''); setReplacementGenotype(''); setDirty(true);
   }
   function issueColor(issue?: PlotIssue) {
     if (!issue) return '';
@@ -446,13 +450,13 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
 <details className="layout-control layout-extras" open={Boolean(selectedPlot)}><summary>Outras opções · mapas, dados e ocorrências</summary>
           <div className="layout-control layout-map-catalog"><h3>Pastas de croqui deste local</h3><label>Nome da pasta<input disabled={!isEditing} value={folderName} onChange={(event) => { setFolderName(event.target.value); setDirty(true); }} placeholder="Ex.: VCU Centro 2026" /></label><label>Mapa ativo<select value={activeMapId} onChange={(event) => selectMap(event.target.value)}>{savedLayouts.map((item) => <option key={item.metadata?.mapId} value={item.metadata?.mapId}>{getMapFolderName(item)}</option>)}{!savedLayouts.some((item) => item.metadata?.mapId === activeMapId) && <option value={activeMapId}>Novo mapa</option>}</select></label>{!readOnly && <button className="layout-action-button" type="button" onClick={newMap}>＋ Inserir novo mapa de plantio</button>}<small className="layout-help">Cada mapa é salvo no aparelho, isolado por categoria. Uso: {(mapUsage.usedBytes / 1024 ** 3).toFixed(2)} / 2 GB. A cota real depende do espaço liberado pelo navegador.</small></div>
 
-          <label className={`layout-upload secondary ${!isEditing || !importedPlots?.length ? 'disabled' : ''}`}><input type="file" accept=".xlsx" disabled={!isEditing || !importedPlots?.length} onChange={(event) => importPlotData(event.target.files?.[0])} /><b>↔ Vincular dados das parcelas</b><small>Outro Excel com PlotID e, quando disponíveis, Genótipo e Genealogia</small></label>
+          <div className="layout-upload-notice"><b>Planilha de controle por parcela</b><small>Para vincular dados sem interromper o mapa, use a aba “Locais e croquis”. A leitura do Excel ocorre em segundo plano e cada linha fica registrada no histórico do PlotID correspondente.</small></div>
           {!readOnly && <ListLayoutBeta disabled={!isEditing || importing || isSaving} onApply={(result, options, source) => {
             if (importedPlots?.length && !window.confirm('Substituir as parcelas e os ensaios da prévia atual pela lista?')) return false;
             workbookRef.current = null; setSheetNames([]); setSheetName('');
             setGeneratedFromList(true); setImportedPlots(result.plots); setAllocations(result.allocations);
             setTrialLabels(Object.fromEntries(result.allocations.map((a) => [a.id, a.name])));
-            setTrialVisibility({}); setPlotIssues({}); setSelectedPlotId('');
+            setTrialVisibility({}); setPlotIssues({}); setPlotHistory({}); setSelectedPlotId('');
             setWidthHorizontal(true); setPlotLength(options.width); setPlotWidth(options.length); setGapLength(result.gap); setGapWidth(0);
             setFlipX(false); setFlipY(false); setFileName(`Lista beta · ${source}`);
             setDirty(true); setImportError(''); setImportStatus(`${result.plots.length} parcelas geradas em zigue-zague. Confira e conclua o cadastro.`);

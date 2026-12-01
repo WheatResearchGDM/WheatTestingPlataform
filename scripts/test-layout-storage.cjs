@@ -2,7 +2,7 @@ const fs = require('node:fs'), vm = require('node:vm'), assert = require('node:a
 const load = (file) => { const sandbox = { exports: {} }; vm.runInNewContext(ts.transpileModule(fs.readFileSync(require('node:path').join(__dirname, file), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, sandbox); return sandbox.exports; };
 const { stringifyLayout, parseLayout } = load('../lib/layoutStorage.ts');
 const plots = Array.from({ length: 10000 }, (_, i) => ({ plotId: `00${i}`, row: Math.floor(i / 10) + 1, col: i % 10 + 1, genotype: `Trigo ${i}`, trialId: 'ensaio-1', allocationId: 'ensaio-1', genealogy: i % 2 ? undefined : 'A × B' }));
-const snapshot = [{ plots, settings: { rotation: 32.5 }, plotIssues: { '001': { kind: 'Observação', note: 'Teste & acentos' } }, metadata: { areaType: 'Coleções' } }];
+const snapshot = [{ plots, settings: { rotation: 32.5 }, plotIssues: { '001': { kind: 'Observação', note: 'Teste & acentos' } }, plotHistory: { 'cell:1:1': [{ id: 'event-1', kind: 'Upload de dados', note: 'Upload teste', recordedAt: '2026-01-01', source: 'upload', data: { rendimento: '1' } }] }, metadata: { areaType: 'Coleções' } }];
 const plain = JSON.stringify(snapshot), packed = stringifyLayout(snapshot);
 assert.equal(JSON.stringify(parseLayout(packed)), plain);
 assert.equal(JSON.stringify(parseLayout(plain)), plain);
@@ -13,6 +13,8 @@ const mapSource = fs.readFileSync(require('node:path').join(__dirname, '../lib/m
 vm.runInNewContext(ts.transpileModule(mapSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, mapSandbox);
 const index = mapSandbox.exports.mapCatalogIndex(snapshot);
 assert.equal(index[0].plots, null, 'the synchronous map index must not keep full plot geometry');
+assert.equal('plotHistory' in index[0], false, 'per-plot history stays in IndexedDB, outside the synchronous index');
+assert.equal('plotIssues' in index[0], false, 'per-plot issues stay in IndexedDB, outside the synchronous index');
 assert.equal(mapSandbox.exports.MAP_STORAGE_LIMIT_BYTES, 2 * 1024 ** 3, 'each location has a 2 GiB map-storage cap');
 assert.equal(JSON.stringify(index[0].metadata), JSON.stringify(snapshot[0].metadata));
 const { generateListLayout } = load('../lib/listLayout.ts');
