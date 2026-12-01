@@ -1,0 +1,12 @@
+const fs = require('node:fs'), vm = require('node:vm'), assert = require('node:assert/strict'), ts = require('typescript'), path = require('node:path');
+const source = fs.readFileSync(path.join(__dirname, '../lib/trialMapGroups.ts'), 'utf8');
+const sandbox = { exports: {} };
+vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, sandbox);
+const classify = sandbox.exports.classifyTrialMapGroups;
+assert.equal(classify({ name: 'VCU_P' }).join(','), 'VCU');
+assert.equal(classify({ name: 'PRYT_P_K26' }).join(','), 'PRYT');
+assert.equal(classify({ name: 'EYT_T' }).join(','), 'EYT');
+assert.equal(classify({ areaCategory: 'Segregantes' }).join(','), 'Segregantes');
+assert.equal(classify({ name: 'VCU_EYT' }).join(','), 'VCU,EYT');
+assert.equal(classify({ name: 'Nursery 2026' }).length, 0);
+console.log('Trial map group classification passed for VCU, PRYT, EYT, and segregantes.');

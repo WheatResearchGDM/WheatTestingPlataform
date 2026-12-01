@@ -17,6 +17,7 @@ export type NetworkLocation = {
   plantedPercent?: number;
   phenologicalStage?: string;
   alertCount?: number;
+  trialGroups?: string[];
   weather?: LocationWeather;
 };
 
