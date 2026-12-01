@@ -2,7 +2,7 @@ import { Workbook } from 'exceljs';
 import { spreadsheetText } from '../lib/plantingImport';
 import { normalizePlotId, normalizeSpreadsheetHeader } from '../lib/plotDataLink';
 
-type RequestMessage = { buffer: ArrayBuffer; plotIds: string[] };
+type RequestMessage = { buffer: ArrayBuffer; plotIds: string[]; fileName: string };
 type WorkerMessage = { type: 'progress'; processed: number; total: number } | { type: 'complete'; records: Record<string, Record<string, string>>; totalRows: number; matchedRows: number; unmatchedRows: number; duplicateRows: number; fileName: string; sheetName: string } | { type: 'error'; message: string };
 const workerScope = globalThis as unknown as { onmessage: ((event: MessageEvent<RequestMessage>) => void) | null; postMessage: (message: WorkerMessage) => void };
 
@@ -54,7 +54,7 @@ workerScope.onmessage = async (event) => {
         await new Promise((resolve) => setTimeout(resolve, 0));
       }
     }
-    workerScope.postMessage({ type: 'complete', records: Object.fromEntries(records), totalRows, matchedRows, unmatchedRows, duplicateRows, fileName: '', sheetName: sheet.name });
+    workerScope.postMessage({ type: 'complete', records: Object.fromEntries(records), totalRows, matchedRows, unmatchedRows, duplicateRows, fileName: event.data.fileName, sheetName: sheet.name });
   } catch (error) {
     workerScope.postMessage({ type: 'error', message: error instanceof Error ? error.message : 'Não foi possível ler a planilha de controle.' });
   }
