@@ -24,6 +24,7 @@ import MobileAgenda from '../components/MobileAgenda';
 import { PhotoCapture, ActivityPhotoGallery } from '../components/ActivityPhotos';
 import { saveActivityPhotos, deleteActivityPhotos } from '../lib/activityPhotos';
 import { deleteLocationMapCatalogs, mapCatalogIndex, readMapCatalog, writeMapCatalog } from '../lib/mapStorage';
+import { getMapFolderId, getMapFolderName } from '../lib/mapFolders';
 import {
   importedUsers,
   sourceSummary,
@@ -1360,7 +1361,7 @@ function AdminRegistrationScreen({ registeredTrials, trialList, activities, sche
     <nav className="admin-tabs">{([['unified','Base de gestão'],['catalog','Cadastro de local'],['templates','Atividades por área'],['fields','Campos de registro'],['harvests','Safras e histórico'],['quality','Índices de qualidade'],['implantation','Problemas de implantação'],['alerts','Relatório e alertas']] as const).map(([id,label]) => <button className={tab === id ? 'active' : ''} onClick={() => setTab(id)} key={id}>{label}</button>)}</nav>
     {savedMessage && <div className="admin-saved">✓ {savedMessage}</div>}
     {tab === 'unified' && <UnifiedManagementPanel importing={importing} result={unifiedResult} lastUpdated={updatedLabel} locked={activeAdminHarvest?.status === 'Encerrada'} scheduleCount={schedule.length} onFile={importUnifiedFile} onLoad={(rows) => { onImportUnified(rows); setSavedMessage('Planejamento atualizado e salvo.'); setTimeout(() => setSavedMessage(''), 3000); }} onExport={exportUnifiedReport} />}
-    {tab === 'catalog' && <CroquiCatalogPanel harvestId={activeHarvestId} harvestName={activeAdminHarvest?.name ?? 'Safra 2026'} locked={activeAdminHarvest?.status === 'Encerrada'} locationsList={locations} trialList={trialList} schedule={schedule} onFinalize={onFinalizeLayout} onDeleteTrial={onDeleteTrial} onDeleteLocation={onDeleteLocation} />}
+    {tab === 'catalog' && <CroquiCatalogPanel harvestId={activeHarvestId} harvestName={activeAdminHarvest?.name ?? 'Safra 2026'} locked={activeAdminHarvest?.status === 'Encerrada'} locationsList={locations} trialList={trialList} schedule={schedule} activities={activities} onFinalize={onFinalizeLayout} onDeleteTrial={onDeleteTrial} onDeleteLocation={onDeleteLocation} />}
     {tab === 'fields' && <ActivityFieldManager fields={dynamicFields} onChange={onDynamicFields} />}
     {tab === 'templates' && <ActivityTemplateManager templates={activityTemplates} onChange={onActivityTemplates} />}
     {tab === 'harvests' && <HarvestManagementPanel harvests={harvests} activeId={activeHarvestId} clonePlanning={clonePlanning} onClone={setClonePlanning} onCreate={submitHarvest} onSelect={onHarvest} onStatus={onHarvestStatus} />}
@@ -1378,25 +1379,116 @@ function UnifiedManagementPanel({ importing, result, lastUpdated, locked, schedu
   return <section className="admin-data-grid"><article className="card admin-upload-card"><span className="eyebrow">BASE GERADA PELOS CROQUIS</span><h2>Gestão operacional da safra</h2><p>Localidades, ensaios, parcelas e calendário são criados ao finalizar o posicionamento de cada croqui no Mapa da rede.</p><div className="sync-status"><span>Última atualização</span><b>{lastUpdated}</b><small>{scheduleCount} atividades atualmente programadas.</small></div><button className="primary-button wide" type="button" disabled={!scheduleCount} onClick={onExport}>Baixar base de gestão em Excel</button><details className="legacy-import"><summary>Importar uma base anterior</summary><p>Use somente para recuperar um planejamento legado. Novas áreas devem ser cadastradas pelo croqui.</p><label className="spreadsheet-drop"><input type="file" accept=".xlsx,.xls,.csv" onChange={(event) => onFile(event.target.files?.[0])} /><span>▦</span><b>{importing ? 'Lendo e validando…' : 'Selecionar base anterior'}</b><small>.xlsx, .xls ou .csv</small></label>{result && !result.errors.length && <button className="secondary-button wide" type="button" disabled={locked} onClick={() => onLoad(result.rows)}>Recuperar base anterior</button>}</details></article><article className="card import-validation"><div className="card-head"><div><h2>Fluxo atual</h2><p>O croqui é a origem das informações operacionais.</p></div></div><div className="rule-flow"><span><b>Croqui</b><small>área e parcelas</small></span><i>→</i><span><b>Ensaios</b><small>limites e localização</small></span><i>→</i><span><b>Calendário</b><small>atividades fenológicas</small></span></div>{!result ? <div className="empty-admin"><span>✓</span><p>Para cadastrar uma nova área, abra Mapa da rede e selecione Nova área por croqui.</p></div> : <div className={result.errors.length ? 'import-state error' : 'import-state success'}><b>{result.errors.length ? 'Base anterior com pendências' : 'Base anterior pronta para recuperação'}</b><small>{result.name} · {result.rows.length} linhas</small>{result.errors.map((error) => <em key={error}>{error}</em>)}</div>}</article></section>;
 }
 
-function CroquiCatalogPanel({ harvestId, harvestName, locked, locationsList, trialList, schedule, onFinalize, onDeleteTrial, onDeleteLocation }: { harvestId: string; harvestName: string; locked: boolean; locationsList: NetworkLocation[]; trialList: Trial[]; schedule: PlannedActivity[]; onFinalize: (payload: LayoutFinalization) => void; onDeleteTrial: (id: string) => void; onDeleteLocation: (id: string) => void }) {
+function CroquiCatalogPanel({ harvestId, harvestName, locked, locationsList, trialList, schedule, activities, onFinalize, onDeleteTrial, onDeleteLocation }: { harvestId: string; harvestName: string; locked: boolean; locationsList: NetworkLocation[]; trialList: Trial[]; schedule: PlannedActivity[]; activities: Activity[]; onFinalize: (payload: LayoutFinalization) => void; onDeleteTrial: (id: string) => void; onDeleteLocation: (id: string) => void }) {
   const [newAreaOpen, setNewAreaOpen] = useState(false);
   const [layoutOpen, setLayoutOpen] = useState(false);
   const [draftLocation, setDraftLocation] = useState<NetworkLocation | null>(null);
   const [selectedLocationId, setSelectedLocationId] = useState('');
+  const [selectedMapId, setSelectedMapId] = useState<string | null>(null);
+  const [createNewMap, setCreateNewMap] = useState(false);
+  const [mapFolders, setMapFolders] = useState<Record<string, LayoutSnapshot[]>>({});
+  const [loadingMapFolders, setLoadingMapFolders] = useState(true);
+  const [folderExportMessage, setFolderExportMessage] = useState('');
   const current = draftLocation ?? locationsList.find((location) => location.id === selectedLocationId) ?? null;
+
+  async function refreshMapFolders() {
+    const entries = await Promise.all(locationsList.map(async (location) => {
+      try {
+        const stored = await readMapCatalog<LayoutSnapshot[]>(harvestId, location.id);
+        if (stored?.length) return [location.id, stored] as const;
+      } catch { /* Keep the local index as a fallback if IndexedDB is unavailable. */ }
+      try {
+        const key = 'field-wheat-layout-catalog-' + harvestId + '-' + location.id;
+        const indexed = parseLayout<LayoutSnapshot[]>(localStorage.getItem(key) ?? '[]') as LayoutSnapshot[];
+        return [location.id, indexed] as const;
+      } catch { return [location.id, []] as const; }
+    }));
+    setMapFolders(Object.fromEntries(entries));
+    setLoadingMapFolders(false);
+  }
+  useEffect(() => { void refreshMapFolders(); }, [harvestId, locationsList]);
+
   function startArea(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const code = String(data.get('code')).trim().toUpperCase().replace(/[^A-Z0-9_-]+/g, '');
-      if (!code) return;
+    if (!code) return;
     const selectedRha = rhaCode(String(data.get('rha')));
     const draft: NetworkLocation = { id: code, name: code, city: String(data.get('city')).trim(), region: selectedRha, rha: selectedRha, lat: Number(data.get('lat')) || -29.63, lng: Number(data.get('lng')) || -53.05, trials: 0, plots: 0, status: 'ok' };
-    setDraftLocation(draft); setSelectedLocationId(code); setNewAreaOpen(false); setLayoutOpen(true);
+    setDraftLocation(draft); setSelectedLocationId(code); setSelectedMapId(null); setCreateNewMap(true); setNewAreaOpen(false); setLayoutOpen(true);
   }
-  function openLayout(location: NetworkLocation) { setDraftLocation(null); setSelectedLocationId(location.id); setLayoutOpen(true); }
-  return <><section className="management-grid croqui-catalog"><article className="card management-form"><span className="eyebrow">FLUXO OFICIAL DE CADASTRO</span><h2>Cadastro de local por croqui</h2><p>Crie a área, carregue o Excel, posicione as parcelas e defina cada ensaio manualmente pelo intervalo de PlotID/Trat. Ao concluir, a área entra imediatamente em Áreas cadastradas.</p><div className="croqui-flow"><span><b>1</b>Código e coordenada</span><span><b>2</b>Croqui Excel</span><span><b>3</b>Ensaios por PlotID</span><span><b>4</b>Área cadastrada</span></div><button className="primary-button wide" disabled={locked} onClick={() => setNewAreaOpen(true)}>＋ Nova área por croqui ou lista beta</button><p>Opção beta: após abrir a área, selecione Gerar croqui por lista e carregue PlotID, Ensaio e Genótipo.</p>{locked && <small className="locked-copy">A safra está encerrada. Reabra-a para alterar cadastros.</small>}</article><article className="card admin-catalog management-area-catalog"><div className="card-head"><div><h2>Áreas cadastradas</h2><p>Edite croquis e remova ensaios com confirmação de segurança.</p></div><b>{locationsList.length}</b></div>{locationsList.map((location) => { const localTrials = trialList.filter((trial) => trial.locationId === location.id); const localSchedule = schedule.filter((item) => localTrials.some((trial) => trial.id === item.trialId)); return <section className="managed-area" key={location.id}><header><span><b>{location.name}</b><small>{location.id} · {location.city} · {location.plots} parcelas</small></span><strong>{localSchedule.length} atividades</strong><button className="secondary-button" disabled={locked} onClick={() => openLayout(location)}>Editar croqui</button><button className="danger-button" disabled={locked} onClick={() => confirmAction(`Excluir ${location.name} e todos os seus ensaios, atividades e registros?`, () => onDeleteLocation(location.id))}>Excluir local</button></header><div className="managed-trials">{localTrials.map((trial) => <div key={trial.id}><span><b>{trial.name}</b><small>{trial.id} · {trial.plots} parcelas</small></span><button className="danger-link" disabled={locked} onClick={() => confirmAction(`Excluir o ensaio ${trial.name}? O planejamento e os registros vinculados também serão removidos.`, () => onDeleteTrial(trial.id))}>Excluir ensaio</button></div>)}{localTrials.length === 0 && <small>Nenhum ensaio finalizado neste croqui.</small>}</div></section>; })}{locationsList.length === 0 && <div className="empty-admin"><span>⌖</span><p>Nenhuma área finalizada pelo croqui.</p></div>}</article></section>{newAreaOpen && <NewAreaDialog harvestName={harvestName} onClose={() => setNewAreaOpen(false)} onSubmit={startArea} />}{layoutOpen && current && <FieldLayoutMap harvestId={harvestId} location={current} trials={trialList.filter((trial) => trial.locationId === current.id)} onClose={() => { setLayoutOpen(false); setDraftLocation(null); }} onFinalize={(payload) => { onFinalize(payload); if (!payload.continueEditing) { setLayoutOpen(false); setDraftLocation(null); } setSelectedLocationId(payload.location.id); }} />}</>;
+  function openLayout(location: NetworkLocation, mapId: string | null = null, create = false) {
+    setDraftLocation(null); setSelectedLocationId(location.id); setSelectedMapId(mapId); setCreateNewMap(create); setLayoutOpen(true);
+  }
+  async function exportMapFolder(location: NetworkLocation, snapshot: LayoutSnapshot) {
+    try {
+    const mapId = getMapFolderId(snapshot);
+    const folderName = getMapFolderName(snapshot);
+    const mapTrials = trialList.filter((trial) => trial.locationId === location.id && trial.mapId === mapId);
+    const trialIds = new Set(mapTrials.map((trial) => trial.id));
+    const { Workbook } = await import('exceljs');
+    const workbook = new Workbook();
+    const summary = workbook.addWorksheet('Resumo');
+    summary.addRows([
+      ['Campo', 'Valor'],
+      ['Local', location.name],
+      ['Código do local', location.id],
+      ['Município', location.city],
+      ['Pasta do croqui', folderName],
+      ['ID do croqui', mapId],
+      ['Tipo de ensaio', snapshot.metadata?.areaType ?? ''],
+      ['Arquivo de origem', snapshot.fileName],
+      ['Data da última alteração', snapshot.savedAt],
+      ['Data prevista de semeadura', snapshot.metadata?.plannedSowingDate ?? ''],
+      ['Parcelas no croqui', snapshot.plots?.length ?? 0],
+      ['Ensaios associados', mapTrials.length],
+      ['Latitude do centro', snapshot.settings?.center?.[0] ?? location.lat],
+      ['Longitude do centro', snapshot.settings?.center?.[1] ?? location.lng],
+      ['Rotação (graus)', snapshot.settings?.rotation ?? ''],
+      ['Comprimento da parcela (m)', snapshot.settings?.plotLength ?? ''],
+      ['Largura da parcela (m)', snapshot.settings?.plotWidth ?? ''],
+      ['Espaçamento entre parcelas (m)', snapshot.settings?.gapLength ?? ''],
+      ['Limiar de detecção', snapshot.metadata?.detectionThreshold ?? ''],
+      ['Mapa base', snapshot.settings?.mapStyle ?? ''],
+    ]);
+    const trialSheet = workbook.addWorksheet('Ensaios');
+    trialSheet.addRow(['Código', 'Ensaio', 'Grupo', 'Subtipo', 'Parcelas', 'Semeadura', 'Status', 'Responsável', 'Cor no croqui']);
+    const colorsByTrial = new Map((snapshot.allocations ?? []).map((allocation) => [allocation.id, allocation.color]));
+    mapTrials.forEach((trial) => trialSheet.addRow([trial.id, trial.name, trial.type, trial.subtype ?? '', trial.plots, trial.sowing, trial.status, trial.owner, colorsByTrial.get(trial.id) ?? '']));
+    const plotSheet = workbook.addWorksheet('Parcelas');
+    plotSheet.addRow(['PlotID', 'Linha', 'Coluna', 'Ensaio', 'Código do ensaio', 'Genótipo', 'Genealogia', 'Ensaio de origem']);
+    const allocationById = new Map((snapshot.allocations ?? []).map((allocation) => [allocation.id, allocation]));
+    (snapshot.plots ?? []).forEach((plot) => {
+      const allocationId = plot.allocationId ?? plot.trialId;
+      const allocation = allocationById.get(allocationId);
+      plotSheet.addRow([plot.plotId, plot.row, plot.col, allocation?.name ?? '', allocationId, plot.genotype, plot.genealogy ?? '', plot.sourceTrialId ?? '']);
+    });
+    const issueSheet = workbook.addWorksheet('Ocorrências');
+    issueSheet.addRow(['Parcela/célula', 'Tipo', 'Descrição', 'Genótipo substituto', 'Data']);
+    Object.entries(snapshot.plotIssues ?? {}).filter(([, issue]) => !issue.cleared).forEach(([key, issue]) => issueSheet.addRow([key, issue.kind, issue.note, issue.replacementGenotype ?? '', issue.updatedAt]));
+    const scheduleSheet = workbook.addWorksheet('Planejamento');
+    scheduleSheet.addRow(['Ensaio', 'Código do ensaio', 'Atividade', 'Etapa', 'Início', 'Fim', 'Status', 'Responsável', 'Observações']);
+    schedule.filter((item) => trialIds.has(item.trialId)).forEach((item) => scheduleSheet.addRow([mapTrials.find((trial) => trial.id === item.trialId)?.name ?? '', item.trialId, item.activity, item.category, item.start, item.end, item.status, item.owner, item.notes]));
+    const recordSheet = workbook.addWorksheet('Registros');
+    recordSheet.addRow(['ID', 'Ensaio', 'Data', 'Tipo', 'Fluxo', 'Responsável', 'Observações', 'Nota de qualidade', 'Classe', 'Parcelas', 'Campos adicionais', 'Fotos']);
+    activities.filter((item) => trialIds.has(item.trial)).forEach((item) => recordSheet.addRow([item.id, mapTrials.find((trial) => trial.id === item.trial)?.name ?? '', item.date, item.type, item.stream ?? '', item.owner, item.notes, item.qualityScore ?? '', item.qualityClass ?? '', (item.plotIds ?? []).join('; '), JSON.stringify(item.details ?? {}), (item.photoIds ?? item.photos ?? []).length]));
+    for (const worksheet of workbook.worksheets) {
+      worksheet.views = [{ state: 'frozen', ySplit: 1 }];
+      worksheet.columns.forEach((column) => { column.width = Math.min(42, Math.max(14, ...((column.values ?? []).map((value) => String(value ?? '').length + 2)))); });
+    }
+    const bytes = await workbook.xlsx.writeBuffer();
+    const blob = new Blob([bytes as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const safeName = (location.id + '_' + folderName).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9_-]+/g, '_');
+    link.href = url; link.download = safeName + '.xlsx'; link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setFolderExportMessage('Dados exportados: ' + folderName + '.');
+    } catch (error) {
+      setFolderExportMessage(error instanceof Error ? 'Não foi possível exportar: ' + error.message : 'Não foi possível exportar os dados desta pasta.');
+    }
+  }
+  return <><section className="management-grid croqui-catalog"><article className="card management-form"><span className="eyebrow">FLUXO OFICIAL DE CADASTRO</span><h2>Cadastro de local por croqui</h2><p>Crie a área, carregue o Excel, posicione as parcelas e defina cada ensaio manualmente pelo intervalo de PlotID/Trat. Cada croqui fica em sua própria pasta dentro do local.</p><div className="croqui-flow"><span><b>1</b>Código e coordenada</span><span><b>2</b>Croqui Excel</span><span><b>3</b>Ensaios por PlotID</span><span><b>4</b>Pasta do croqui</span></div><button className="primary-button wide" disabled={locked} onClick={() => setNewAreaOpen(true)}>＋ Nova área por croqui ou lista beta</button><p>Depois de abrir a área, dê um nome à pasta do croqui. Alterações, ensaios, ocorrências e registros associados ficam disponíveis para edição e exportação.</p>{locked && <small className="locked-copy">A safra está encerrada. Reabra-a para alterar cadastros.</small>}</article><article className="card admin-catalog management-area-catalog"><div className="card-head"><div><h2>Locais e pastas de croqui</h2><p>Abra a pasta específica para editar o mapa e seus ensaios; exporte os dados em Excel.</p></div><b>{locationsList.length}</b></div>{folderExportMessage && <p className="folder-export-message" role="status">{folderExportMessage}</p>}{locationsList.map((location) => { const localTrials = trialList.filter((trial) => trial.locationId === location.id); const localSchedule = schedule.filter((item) => localTrials.some((trial) => trial.id === item.trialId)); const folders = mapFolders[location.id] ?? []; return <section className="managed-area managed-location-folder" key={location.id}><header className="managed-location-header"><span><b>📁 {location.name}</b><small>{location.id} · {location.city} · {location.plots} parcelas</small></span><strong>{localSchedule.length} atividades</strong><button className="secondary-button" disabled={locked} onClick={() => openLayout(location, null, true)}>＋ Novo croqui</button><button className="danger-button" disabled={locked} onClick={() => confirmAction('Excluir ' + location.name + ' e todos os seus ensaios, atividades e registros?', () => onDeleteLocation(location.id))}>Excluir local</button></header><div className="managed-map-folders">{loadingMapFolders && <small>Carregando pastas dos croquis…</small>}{folders.map((snapshot) => { const mapId = getMapFolderId(snapshot); const name = getMapFolderName(snapshot); const folderTrials = trialList.filter((trial) => trial.locationId === location.id && trial.mapId === mapId); const mapRecords = activities.filter((item) => folderTrials.some((trial) => trial.id === item.trial)); return <article className="managed-map-folder" key={mapId}><header><span className="map-folder-icon" aria-hidden="true">📂</span><span className="map-folder-title"><b>{name}</b><small>{snapshot.fileName || 'Croqui por lista'} · {snapshot.savedAt ? new Date(snapshot.savedAt).toLocaleString('pt-BR') : 'Ainda sem alterações salvas'}</small></span><span className="map-folder-stats">{snapshot.plots?.length ?? 0} parcelas · {folderTrials.length} ensaios · {mapRecords.length} registros</span><button className="secondary-button" disabled={locked || !snapshot.plots?.length} onClick={() => openLayout(location, mapId)}>Abrir pasta</button><button className="secondary-button" disabled={!snapshot.plots?.length} onClick={() => void exportMapFolder(location, snapshot)}>Exportar Excel</button></header><div className="managed-trials map-folder-trials">{folderTrials.map((trial) => <div key={trial.id}><span><b>{trial.name}</b><small>{trial.id} · {trial.plots} parcelas · {schedule.filter((item) => item.trialId === trial.id).length} atividades</small></span><button className="danger-link" disabled={locked} onClick={() => confirmAction('Excluir o ensaio ' + trial.name + '? O planejamento e os registros vinculados também serão removidos.', () => onDeleteTrial(trial.id))}>Excluir ensaio</button></div>)}{folderTrials.length === 0 && <small>Nenhum ensaio vinculado a esta pasta.</small>}</div></article>; })}{!loadingMapFolders && !folders.length && <p className="empty-folder-copy">{localTrials.length ? 'Há ensaios vinculados ao local, mas nenhum croqui salvo neste navegador. Abra o local para carregar ou cadastrar um croqui.' : 'Nenhuma pasta de croqui criada neste local.'}</p>}</div></section>; })}{locationsList.length === 0 && <div className="empty-admin"><span>⌖</span><p>Nenhuma área finalizada pelo croqui.</p></div>}</article></section>{newAreaOpen && <NewAreaDialog harvestName={harvestName} onClose={() => setNewAreaOpen(false)} onSubmit={startArea} />}{layoutOpen && current && <FieldLayoutMap harvestId={harvestId} location={current} trials={trialList.filter((trial) => trial.locationId === current.id)} initialMapId={selectedMapId ?? undefined} createNewMap={createNewMap} onClose={() => { setLayoutOpen(false); setDraftLocation(null); setSelectedMapId(null); setCreateNewMap(false); }} onFinalize={(payload) => { onFinalize(payload); setSelectedLocationId(payload.location.id); setSelectedMapId(payload.mapId); window.setTimeout(() => void refreshMapFolders(), 0); if (!payload.continueEditing) { setLayoutOpen(false); setDraftLocation(null); } }} />}</>;
 }
-
 function ActivityTemplateManager({ templates, onChange }: { templates: ActivityTemplate[]; onChange: (templates: ActivityTemplate[]) => void }) {
   const categories = defaultActivityTemplates[0].categories;
   const blank: ActivityTemplate = { id: '', name: '', stream: 'field', stage: 'Perfilhamento', offset: 20, categories: [], enabled: true };
