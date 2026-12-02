@@ -348,7 +348,55 @@ export default function LocalGISWorkspace({ harvestId, harvestName, locations, t
       {record && <div className="local-gis-export"><button type="button" onClick={() => exportGeoJson(record)}>GeoJSON</button><button type="button" onClick={() => exportKml(record)}>KML</button></div>}
       <button type="button" className="local-gis-panel-toggle" onClick={() => setPanelOpen((open) => !open)}>{panelOpen ? 'Recolher painel' : 'Abrir painel'}</button>
     </div>
-    <aside className="local-gis-browser"><div className="local-gis-browser-head"><b>Locais e pastas da safra</b><button type="button" disabled={locked} onClick={newLocal}>+ Novo local</button></div><div className="local-gis-local-list">{locations.map((location) => { const folders = mapCatalogs[location.id] ?? []; const localTrials = trials.filter((trial) => trial.locationId === location.id); const activityCount = schedule.filter((item) => localTrials.some((trial) => trial.id === item.trialId)).length; return <section className="local-gis-location-tree" key={location.id}><button className={`local-gis-tree-location ${record?.code === location.id ? 'active' : ''}`} onClick={() => openExisting(location)}><b>{location.name}</b><small>{location.id} · {location.city} · {location.plots} parcelas · {activityCount} atividades</small></button>{folders.map((snapshot) => { const mapId = getMapFolderId(snapshot); const folderTrials = localTrials.filter((trial) => trial.mapId === mapId); const folderActivityCount = schedule.filter((item) => folderTrials.some((trial) => trial.id === item.trialId)).length; const savedLabel = snapshot.savedAt ? new Date(snapshot.savedAt).toLocaleDateString('pt-BR') : 'sem alterações salvas'; return <div className="local-gis-tree-folder" key={mapId}><button className={`local-gis-tree-map ${selectedMapId === mapId ? 'active' : ''}`} onClick={() => openCroqui(location, mapId)}><b>📂 {getMapFolderName(snapshot)}</b><small>{snapshot.fileName || 'Croqui por lista'} · {savedLabel}</small><small>{snapshot.plots?.length ?? 0} parcelas · {folderTrials.length} ensaios · {folderActivityCount} atividades</small></button>{folderTrials.map((trial) => <button key={trial.id} className="local-gis-tree-trial" onClick={() => openCroqui(location, mapId)} title={`${trial.name} · ${trial.plots} parcelas`}>🌱 {trial.name}<small>{trial.id} · {trial.plots} parcelas</small></button>)}</div>)}{!folders.length && <small className="local-gis-tree-empty">Sem pastas de croqui</small>}</section>; })}{records.filter((item) => !locations.some((location) => location.id === item.code)).map((item) => <button key={item.id} className={`local-gis-tree-location ${record?.id === item.id ? 'active' : ''}`} onClick={() => openStored(item)}><b>{item.name || item.code}</b><small>{item.code || 'Sem código'} · {item.city}</small></button>)}</div></aside>
+    <aside className="local-gis-browser">
+      <div className="local-gis-browser-head">
+        <b>Locais e pastas da safra</b>
+        <button type="button" disabled={locked} onClick={newLocal}>+ Novo local</button>
+      </div>
+      <div className="local-gis-local-list">
+        {locations.map((location) => {
+          const folders = mapCatalogs[location.id] ?? [];
+          const localTrials = trials.filter((trial) => trial.locationId === location.id);
+          const activityCount = schedule.filter((item) => localTrials.some((trial) => trial.id === item.trialId)).length;
+          return (
+            <section className="local-gis-location-tree" key={location.id}>
+              <button className={`local-gis-tree-location ${record?.code === location.id ? 'active' : ''}`} onClick={() => openExisting(location)}>
+                <b>{location.name}</b>
+                <small>{location.id} · {location.city} · {location.plots} parcelas · {activityCount} atividades</small>
+              </button>
+              {folders.map((snapshot) => {
+                const mapId = getMapFolderId(snapshot);
+                const folderTrials = localTrials.filter((trial) => trial.mapId === mapId);
+                const folderActivityCount = schedule.filter((item) => folderTrials.some((trial) => trial.id === item.trialId)).length;
+                const savedLabel = snapshot.savedAt ? new Date(snapshot.savedAt).toLocaleDateString('pt-BR') : 'sem alterações salvas';
+                return (
+                  <div className="local-gis-tree-folder" key={mapId}>
+                    <button className={`local-gis-tree-map ${selectedMapId === mapId ? 'active' : ''}`} onClick={() => openCroqui(location, mapId)}>
+                      <b>📂 {getMapFolderName(snapshot)}</b>
+                      <small>{snapshot.fileName || 'Croqui por lista'} · {savedLabel}</small>
+                      <small>{snapshot.plots?.length ?? 0} parcelas · {folderTrials.length} ensaios · {folderActivityCount} atividades</small>
+                    </button>
+                    {folderTrials.map((trial) => (
+                      <button key={trial.id} className="local-gis-tree-trial" onClick={() => openCroqui(location, mapId)} title={`${trial.name} · ${trial.plots} parcelas`}>
+                        🌱 {trial.name}
+                        <small>{trial.id} · {trial.plots} parcelas</small>
+                      </button>
+                    ))}
+                  </div>
+                );
+              })}
+              {!folders.length && <small className="local-gis-tree-empty">Sem pastas de croqui</small>}
+            </section>
+          );
+        })}
+        {records.filter((item) => !locations.some((location) => location.id === item.code)).map((item) => (
+          <button key={item.id} className={`local-gis-tree-location ${record?.id === item.id ? 'active' : ''}`} onClick={() => openStored(item)}>
+            <b>{item.name || item.code}</b>
+            <small>{item.code || 'Sem código'} · {item.city}</small>
+          </button>
+        ))}
+      </div>
+    </aside>
     <section className="local-gis-map" aria-label="Mapa interativo">
       {record ? <MapContainer center={[mapCenter[1], mapCenter[0]]} zoom={record.zoom} scrollWheelZoom className="local-gis-leaflet"><ActiveMap record={record} tool={tool} points={points} fitToken={fitToken} onMapPoint={onMapPoint} onVertex={updateVertex} /></MapContainer> : <div className="local-gis-empty"><h2>Cadastro e gerenciamento GIS</h2><p>Selecione um local para gerenciar ou crie um novo cadastro. O mapa e seus dados serão salvos na pasta da safra.</p><button className="primary-button" disabled={locked} onClick={newLocal}>Cadastrar local</button></div>}
       {record && <div className="local-gis-measure-readout"><span>Área do limite</span><b>{polygonAreaLabel(record.boundary?.geometry ?? null)}</b><span>Perímetro estimado</span><b>{record.boundary?.geometry?.type === 'Polygon' ? lineLengthMeters(record.boundary.geometry.coordinates[0] ?? []).toLocaleString('pt-BR',{maximumFractionDigits:1}) + ' m' : '—'}</b>{tool === 'measure' && points.length > 1 && <span>Régua: {lineLengthMeters(points).toLocaleString('pt-BR',{maximumFractionDigits:1})} m</span>}</div>}
