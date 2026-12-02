@@ -988,7 +988,7 @@ export default function Home() {
               onHarvest={switchHarvest} onMap={(id) => { go('localgis'); setGISLocationId(id); }}
               onRoute={() => { setDayRoute(true); go('rotas'); }} onExport={(id) => void exportLocal(id)}
             />
-            <details><summary>Análises complementares da safra</summary><Dashboard trialList={scopedTrials} activities={scopedActivities} schedule={scopedSchedule} harvests={harvests} activeHarvestId={activeHarvestId} onHarvest={switchHarvest} onNavigate={go} onFilter={openFiltered} onTrial={(trial) => { setSelectedTrial(trial); go('detalhe'); }} /></></details>
+            <details><summary>Análises complementares da safra</summary><Dashboard trialList={scopedTrials} activities={scopedActivities} schedule={scopedSchedule} harvests={harvests} activeHarvestId={activeHarvestId} onHarvest={switchHarvest} onNavigate={go} onFilter={openFiltered} onTrial={(trial) => { setSelectedTrial(trial); go('detalhe'); }} /></details>
           </>}
           {screen === 'mapa' && <MapScreen harvestId={activeHarvestId} trialList={scopedTrials} activities={scopedActivities} schedule={scopedSchedule} weatherConditions={weatherConditions.filter((item) => scopedLocationIds.has(item.locationId))} weatherChecking={weatherChecking} weatherCheckedAt={weatherCheckedAt} onRefreshWeather={refreshWeatherConditions} onLocation={(locationId) => openFiltered({ locationId })} />}
           {screen === 'localgis' && <LocalGISWorkspace
