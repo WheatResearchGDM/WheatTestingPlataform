@@ -1,13 +1,14 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CircleMarker, MapContainer, Marker, Polygon, Polyline, TileLayer, useMap, useMapEvents } from 'react-leaflet';
+import { CircleMarker, Tooltip, MapContainer, Marker, Polygon, Polyline, TileLayer, useMap, useMapEvents } from 'react-leaflet';
 import { divIcon } from 'leaflet';
 import type { Activity, NetworkLocation, PlannedActivity, Trial } from '../domain/types';
 import type { LayoutSnapshot } from '../domain/layout';
-import { readMapCatalog } from '../lib/mapStorage';
+import { mapCatalogIndex, readMapCatalog } from '../lib/mapStorage';
 import { getMapFolderId, getMapFolderName } from '../lib/mapFolders';
 import { parseLayout } from '../lib/layoutStorage';
+import { classifyTrialMapGroups, mapTrialGroups } from '../lib/trialMapGroups';
 import { addLocalGISTab, removeLocalGISTab } from '../lib/localGISNavigation';
 import {
   areaSquareMeters, geometryBounds, lineLengthMeters, lonLatToUtm, makeId, newLocalGISRecord, utmToLonLat,
@@ -23,7 +24,10 @@ type Props = {
   initialLocationId?: string;
   renderOperations: (location: NetworkLocation, tasks: PlannedActivity[], logs: Activity[]) => React.ReactNode;
   onRouteStop: (locationId: string) => void;
-  renderTrialManagement: (locationId: string, allocate: (mapId: string | null) => void, onLocalDeleted: () => void) => React.ReactNode;
+  onExportLocal: (locationId: string) => void;
+  onPlotControl: (locationId: string, mapId: string) => void;
+  onDeleteTrial: (trialId: string) => Promise<void>;
+  onDeleteLocation: (locationId: string) => Promise<boolean>;
   renderAllocation: (locationId: string, mapId: string | null, boundary: LocalGeometry | null, close: () => void, refresh: () => void, plan: () => void) => React.ReactNode;
 };
 type Tool = 'pan' | 'boundary' | 'subarea' | 'marker' | 'measure';
@@ -215,8 +219,22 @@ function MapStatusTracker({ onCursor, onZoom }: { onCursor: (point: Position | n
   return null;
 }
 
-export default function LocalGISWorkspace({ harvestId, harvestName, locations, trials, schedule, locked, onExit, onUpsertLocation, activities, onRouteStop, renderTrialManagement, renderAllocation, initialLocationId, renderOperations }: Props) {
+function FitNetworkLocations({ locations }: { locations: NetworkLocation[] }) {
+  const map = useMap();
+  const points = locations.map(({ lat, lng }): [number, number] => [lat, lng]);
+  const key = JSON.stringify(points);
+  useEffect(() => {
+    const bounds = JSON.parse(key) as [number, number][];
+    if (bounds.length) map.fitBounds(bounds, { padding: [25, 25], maxZoom: 12 });
+    else map.setView([-29.63, -53.05], 7);
+  }, [key, map]);
+  return null;
+}
+
+export default function LocalGISWorkspace({ harvestId, harvestName, locations, trials, schedule, locked, onExit, onUpsertLocation, activities, onRouteStop, onExportLocal, onPlotControl, onDeleteTrial, onDeleteLocation, renderAllocation, initialLocationId, renderOperations }: Props) {
   const [allocation, setAllocation] = useState<{ locationId: string; mapId: string | null } | null>(null);
+  const [recordsReady, setRecordsReady] = useState(false);
+  const [networkGroup, setNetworkGroup] = useState('');
   const [records, setRecords] = useState<LocalGISRecord[]>([]);
   const [mapCatalogs, setMapCatalogs] = useState<Record<string, LayoutSnapshot[]>>({});
   const [selectedMapId, setSelectedMapId] = useState<string | null>(null);
@@ -239,7 +257,15 @@ export default function LocalGISWorkspace({ harvestId, harvestName, locations, t
   const [cursorPosition, setCursorPosition] = useState<Position | null>(null);
   const [mapZoomLevel, setMapZoomLevel] = useState(15);
   const [fitToken, setFitToken] = useState(0);
-  useEffect(() => { void listLocalGIS(harvestId).then((items) => setRecords(items as LocalGISRecord[])).catch((error) => setMessage(error instanceof Error ? error.message : 'Falha ao carregar locais GIS.')); }, [harvestId]);
+  useEffect(() => {
+    let active = true;
+    setRecordsReady(false);
+    void listLocalGIS(harvestId)
+      .then((items) => { if (active) setRecords(items as LocalGISRecord[]); })
+      .catch((error) => { if (active) setMessage(error instanceof Error ? error.message : 'Falha ao carregar locais GIS.'); })
+      .finally(() => { if (active) setRecordsReady(true); });
+    return () => { active = false; };
+  }, [harvestId]);
   function rememberCurrentSession() {
     if (!record) return;
     sessionCache.current.set(record.id, { record, selectedMapId, tab, points: [...points], tool });
@@ -291,8 +317,13 @@ export default function LocalGISWorkspace({ harvestId, harvestName, locations, t
   async function refreshMapCatalogs() {
     const locationIds = [...new Set([...locations.map((location) => location.id), ...records.map((item) => item.code).filter(Boolean)])];
     const entries = await Promise.all(locationIds.map(async (locationId) => {
-      try { const saved = await readMapCatalog<LayoutSnapshot[]>(harvestId, locationId); if (saved?.length) return [locationId, saved] as const; } catch { /* Keep the legacy catalog available as a fallback. */ }
-      try { return [locationId, parseLayout<LayoutSnapshot[]>(localStorage.getItem(`field-wheat-layout-catalog-${harvestId}-${locationId}`) ?? '[]')] as const; } catch { return [locationId, []] as const; }
+      let index: LayoutSnapshot[] = [];
+      try { index = parseLayout<LayoutSnapshot[]>(localStorage.getItem(`field-wheat-layout-catalog-${harvestId}-${locationId}`) ?? '[]'); } catch { /* Recover from IndexedDB below. */ }
+      if (index.length) return [locationId, mapCatalogIndex(index)] as const;
+      try {
+        const catalog = await readMapCatalog<LayoutSnapshot[]>(harvestId, locationId);
+        return [locationId, mapCatalogIndex(catalog ?? [])] as const;
+      } catch { return [locationId, []] as const; }
     }));
     setMapCatalogs(Object.fromEntries(entries));
   }
@@ -316,10 +347,10 @@ export default function LocalGISWorkspace({ harvestId, harvestName, locations, t
   }
   const hasOpenedInitial = useRef(false);
   useEffect(() => {
-    if (!initialLocationId || hasOpenedInitial.current) return;
+    if (!recordsReady || !initialLocationId || hasOpenedInitial.current) return;
     const location = locations.find((item) => item.id === initialLocationId);
     if (location) { hasOpenedInitial.current = true; openExisting(location); }
-  }, [initialLocationId, locations]);
+  }, [recordsReady, initialLocationId, locations]);
   function openStored(saved: LocalGISRecord) {
     focusSession(saved, { tab: 'overview', tool: 'pan', selectedMapId: null, points: [] });
   }
@@ -445,21 +476,29 @@ export default function LocalGISWorkspace({ harvestId, harvestName, locations, t
     if (!record || !customField.trim()) return;
     patchRecord({ customProperties: { ...record.customProperties, [customField.trim()]: customValue } }); setCustomField(''); setCustomValue('');
   }
-  function leaveGIS() {
+  function leaveGIS(next = onExit) {
     const hasDrafts = openTabIds.some((id) => {
       const target = record?.id === id ? record : sessionCache.current.get(id)?.record;
       return Boolean(target && hasUnsavedEdits(target));
     });
     if (hasDrafts && !window.confirm('Há alterações não salvas em uma ou mais abas. Sair e descartar os rascunhos?')) return;
-    setRecord(null); setOpenTabIds([]); sessionCache.current.clear(); setSelectedMapId(null); setTool('pan'); setPoints([]); onExit();
+    setRecord(null); setOpenTabIds([]); sessionCache.current.clear(); setSelectedMapId(null); setTool('pan'); setPoints([]); next();
   }
 
   const mapCenter = record?.center ?? [-53.05, -29.63] as Position;
   const recordSaved = Boolean(record && (records.some((item) => item.id === record.id) || locations.some((item) => item.id === record.id)));
   const screenState = allocation ? 'ALLOCATE_MAP' : !record || !panelOpen ? 'EXPLORE' : recordSaved ? 'MANAGE_LOCAL' : 'CREATE_LOCATION';
   const showBrowser = browserOpen && screenState === 'EXPLORE';
-  const localTasks = record ? schedule.filter((item) => item.locationId === record.code || trials.some((trial) => trial.locationId === record.code && trial.id === item.trialId)) : [];
-  const localLogs = record ? activities.filter((item) => item.locationId === record.code || trials.some((trial) => trial.locationId === record.code && trial.id === item.trial)) : [];
+  const localTrials = useMemo(() => record ? trials.filter((trial) => trial.locationId === record.code) : [], [record?.code, trials]);
+  const localTrialIds = useMemo(() => new Set(localTrials.map((trial) => trial.id)), [localTrials]);
+  const visibleLocations = useMemo(() => {
+    if (!networkGroup) return locations;
+    const matching = new Set(trials.filter((trial) => classifyTrialMapGroups(trial).some((group) => group === networkGroup)).map((trial) => trial.locationId));
+    return locations.filter((location) => matching.has(location.id));
+  }, [locations, trials, networkGroup]);
+  const mapLocations = visibleLocations.filter((location) => Number.isFinite(location.lat) && Number.isFinite(location.lng) && Math.abs(location.lat) <= 90 && Math.abs(location.lng) <= 180);
+  const localTasks = record ? schedule.filter((item) => item.locationId === record.code || localTrialIds.has(item.trialId)) : [];
+  const localLogs = record ? activities.filter((item) => item.locationId === record.code || localTrialIds.has(item.trial)) : [];
   const gps = record ? (locations.find((item) => item.id === record.code) ?? { lat: record.center[1], lng: record.center[0] }) : null;
   const statusPoint = cursorPosition ?? record?.center ?? null;
   const statusUtm = statusPoint ? lonLatToUtm(statusPoint[0], statusPoint[1]) : null;
@@ -523,7 +562,7 @@ export default function LocalGISWorkspace({ harvestId, harvestName, locations, t
         </div>
       </div>
       <div className="local-gis-head-actions">
-        <button type="button" onClick={leaveGIS}>Voltar</button>
+        <button type="button" onClick={() => leaveGIS()}>Voltar</button>
       </div>
     </header>
 
@@ -546,8 +585,9 @@ export default function LocalGISWorkspace({ harvestId, harvestName, locations, t
         <div><small>{harvestName}</small><b>Locais e croquis</b></div>
         <button type="button" disabled={locked} onClick={newLocal}>＋ Novo</button>
       </div>
+      <label className="local-gis-network-filter">Grupo de ensaio<select value={networkGroup} onChange={(event) => setNetworkGroup(event.target.value)}><option value="">Todos</option>{mapTrialGroups.map((group) => <option key={group}>{group}</option>)}</select></label>
       <div className="local-gis-local-list">
-        {locations.map((location) => {
+        {visibleLocations.map((location) => {
           const folders = mapCatalogs[location.id] ?? [];
           const localTrials = trials.filter((trial) => trial.locationId === location.id);
           const activityCount = schedule.filter((item) => localTrials.some((trial) => trial.id === item.trialId)).length;
@@ -583,7 +623,7 @@ export default function LocalGISWorkspace({ harvestId, harvestName, locations, t
             </section>
           );
         })}
-        {records.filter((item) => !locations.some((location) => location.id === item.code)).map((item) => (
+        {!networkGroup && records.filter((item) => !locations.some((location) => location.id === item.code)).map((item) => (
           <button key={item.id} className={`local-gis-tree-location ${record?.id === item.id ? 'active' : ''}`} onClick={() => openStored(item)}>
             <b>{item.name || item.code}</b>
             <small>{item.code || 'Sem código'} · {item.city}</small>
@@ -595,7 +635,11 @@ export default function LocalGISWorkspace({ harvestId, harvestName, locations, t
     <section className="local-gis-map" aria-label="Mapa interativo">
       <MapContainer center={[mapCenter[1], mapCenter[0]]} zoom={record?.zoom ?? 9} scrollWheelZoom className="local-gis-leaflet">
         <MapStatusTracker onCursor={setCursorPosition} onZoom={setMapZoomLevel} />
-        {record ? <ActiveMap record={record} tool={tool} points={points} fitToken={fitToken} browserOpen={showBrowser} panelOpen={panelOpen} onMapPoint={onMapPoint} onVertex={updateVertex} /> : <TileLayer attribution="&copy; OpenStreetMap contributors" url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />}
+        {record && screenState !== 'EXPLORE' ? <ActiveMap record={record} tool={tool} points={points} fitToken={fitToken} browserOpen={showBrowser} panelOpen={panelOpen} onMapPoint={onMapPoint} onVertex={updateVertex} /> : <TileLayer attribution="&copy; OpenStreetMap contributors" url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />}
+        {screenState === 'EXPLORE' && <FitNetworkLocations locations={mapLocations} />}
+        {screenState === 'EXPLORE' && mapLocations.map((location) =>
+          <CircleMarker key={location.id} center={[location.lat, location.lng]} radius={7} pathOptions={{color:'#1a644f', fillOpacity:0.85}} eventHandlers={{click: () => openExisting(location)}}><Tooltip>{location.name}</Tooltip></CircleMarker>
+        )}
       </MapContainer>
       {record && <div className="local-gis-measure-readout"><span>Área</span><b>{polygonAreaLabel(record.boundary?.geometry ?? null)}</b><span>Perímetro</span><b>{perimeterMeters ? perimeterMeters.toLocaleString('pt-BR',{maximumFractionDigits:1}) + ' m' : '—'}</b>{tool === 'measure' && points.length > 1 && <><span>Régua</span><b>{lineLengthMeters(points).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' m'}</b></>}</div>}
       {message && <div role="status" className="local-gis-message">{message}</div>}
@@ -616,7 +660,30 @@ export default function LocalGISWorkspace({ harvestId, harvestName, locations, t
         <details className={`local-gis-more-tabs ${tab === 'attachments' || tab === 'settings' ? 'active' : ''}`}><summary>Mais</summary><div><button type="button" onClick={() => setTab('attachments')}>Anexos</button><button type="button" onClick={() => setTab('settings')}>Configurações</button></div></details>
       </nav>}
       <div className="local-gis-drawer-body">
-        {tab === 'trials' && (locations.some((location) => location.id === record.code) ? renderTrialManagement(record.code, (mapId) => setAllocation({ locationId: record.code, mapId }), () => { setRecords((items) => items.filter((item) => item.code !== record.code)); setOpenTabIds((items) => removeLocalGISTab(items, record.id)); sessionCache.current.delete(record.id); setRecord(null); setSelectedMapId(null); setTab('overview'); }) : <div className="local-gis-trial-gate"><b>Salve o local GIS para abrir o cadastro de ensaios.</b><p>Depois de salvar o perímetro e os dados do local, este painel libera o fluxo de croqui Excel, faixas, PlotIDs e parcelas.</p><button type="button" className="primary-button" onClick={() => setTab('overview')}>Voltar aos dados do local</button></div>)}
+        {tab === 'trials' && <section className="local-gis-croqui-manager">
+          <div className="local-gis-croqui-actions">
+            <button type="button" className="primary-button" disabled={locked || !locations.some((location) => location.id === record.code)} onClick={() => setAllocation({ locationId: record.code, mapId: null })}>Novo croqui</button>
+            <button type="button" className="secondary-button" onClick={() => onExportLocal(record.code)}>Baixar XLSX mestre</button>
+          </div>
+          {(mapCatalogs[record.code] ?? []).map((snapshot) => {
+            const mapId = getMapFolderId(snapshot);
+            const folderTrials = localTrials.filter((trial) => trial.mapId === mapId);
+            return <article className="local-gis-croqui-card" key={mapId}>
+              <button type="button" className="local-gis-croqui-open" onClick={() => setAllocation({ locationId: record.code, mapId })}><b>{getMapFolderName(snapshot)}</b><small>{folderTrials.length} ensaios</small></button>
+              <div className="local-gis-croqui-actions"><button type="button" className="secondary-button" onClick={() => leaveGIS(() => onPlotControl(record.code, mapId))}>Controle de parcelas</button></div>
+              {!!folderTrials.length && <details className="local-gis-croqui-trial-list"><summary>Ensaios</summary>{folderTrials.map((trial) => <div key={trial.id}><span>{trial.name}</span><button type="button" className="danger-link" disabled={locked} onClick={() => { if (window.confirm('Excluir o ensaio ' + trial.name + ' e seus vínculos?')) void onDeleteTrial(trial.id).then(refreshMapCatalogs); }}>Excluir</button></div>)}</details>}
+            </article>;
+          })}
+          {!mapCatalogs[record.code]?.length && <p>Nenhum croqui cadastrado neste local.</p>}
+          <details className="local-gis-location-actions"><summary>Excluir local</summary><button type="button" className="danger-link" disabled={locked} onClick={async () => {
+            if (!window.confirm('Excluir o local ' + record.name + ' e todos os croquis e registros vinculados?')) return;
+            if (!await onDeleteLocation(record.code)) return;
+            setRecords((items) => items.filter((item) => item.code !== record.code));
+            setOpenTabIds((items) => removeLocalGISTab(items, record.id));
+            sessionCache.current.delete(record.id);
+            setRecord(null); setSelectedMapId(null); setTab('overview');
+          }}>Excluir local e vínculos</button></details>
+        </section>}
         {tab === 'overview' && <div className="local-gis-form">
           {screenState === 'MANAGE_LOCAL' && gps && <section className="local-gis-form-section">
             <b>Coordenadas de navegação</b><span>{gps.lat.toFixed(6)}, {gps.lng.toFixed(6)}</span>

@@ -21,7 +21,7 @@ export type NetworkLocation = {
   weather?: LocationWeather;
 };
 
-export type Screen = 'dashboard' | 'localgis' | 'mapa' | 'clima' | 'ensaios' | 'planejamento' | 'rotas' | 'operacional' | 'campo' | 'atividade' | 'historico' | 'usuarios' | 'cadastros' | 'mapas' | 'detalhe';
+export type Screen = 'dashboard' | 'localgis' | 'clima' | 'ensaios' | 'planejamento' | 'rotas' | 'operacional' | 'campo' | 'atividade' | 'historico' | 'cadastros' | 'mapas' | 'detalhe';
 
 export type ActivityStream = 'operational' | 'field';
 
@@ -38,10 +38,6 @@ export type Activity = { id: number; teamUpdate?: TeamUpdate; date: string; tria
 export type PlannedActivity = { id: string; trialId: string; locationId?: string; scope?: 'location' | 'trial'; stream?: ActivityStream; completedOn?: string; areaCategory?: string; activityTemplateId?: string; destination?: { lat: number; lng: number }; activity: string; category: string; start: string; end: string; owner: string; priority: string; status: string; notes: string; originalStart: string; originalEnd: string; version: number };
 
 export type Trial = { id: string; name: string; type: string; subtype?: string; year: number; cycle: string; locationId: string; plots: number; sowing: string; harvest: string; owner: string; rawStatus: string; priority: string; notes: string; place: string; city: string; status: string; progress: number; next: string; nextDate: string; date: string; fieldName?: string; area?: number; mapId?: string; areaCategory?: string; issueCount?: number; affectedPlots?: string[]; lostPlots?: string[]; layoutPenalty?: number };
-
-export type ViewContext = { locationId?: string; operational?: 'ok' | 'late' };
-
-export type PlanningWizardConfig = { locationId: string; trialIds: string[]; profile: 'Essencial' | 'Completo' | 'Monitoramento' };
 
 export type HarvestStatus = 'Ativa' | 'Encerrada';
 

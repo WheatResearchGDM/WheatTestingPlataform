@@ -61,10 +61,18 @@ export async function downloadLocalDataverse(scope: Omit<LocalDataverse, 'maps'>
   const plans = add(masterSheets.schedule, ['TarefaID','MapaID','EnsaioID','Ensaio','Escopo','Atividade','Estádio','Fluxo','Início','Fim','Status','Concluído em','Responsável','Observações','Latitude','Longitude']);
   const reports = add(masterSheets.reports, ['RegistroID','EnsaioID','TarefaID','Data','Tipo','Responsável','Equipe','Qualidade','CV%','Estande','Descartadas','Categoria','Gravidade','PlotIDs','ChavesParcelas','Relato','Latitude','Longitude','DetalhesJSON']);
   const comments = add(masterSheets.comments, ['RegistroID','EnsaioID','Data','Tipo','Equipe','Responsável','Comentário']);
+  const plotHistory = add('06_Historico_Parcelas', ['MapaID','ChaveParcela','PlotID','EventoID','Origem','Tipo','Data','Relato','Genótipo substituto','Arquivo','DadosJSON','Removida']);
   const trialsById = new Map(trials.map((trial) => [trial.id, trial]));
   for (const [mapId, snapshot] of maps) {
     const allocations = new Map(snapshot.allocations?.map((allocation) => [allocation.id, allocation]));
     const byName = new Map(trials.filter((trial) => trial.mapId === mapId).map((trial) => [trial.name, trial.id]));
+    const plotIds = new Map((snapshot.plots ?? []).map((plot) => [plotCellKey(plot), plot.plotId]));
+    for (const [key, events] of Object.entries(snapshot.plotHistory ?? {})) {
+      for (const event of events) plotHistory.addRow([mapId, key, plotIds.get(key), event.id, event.source, event.kind, event.recordedAt, event.note, event.replacementGenotype, event.fileName, event.data && JSON.stringify(event.data)]);
+    }
+    for (const [key, issue] of Object.entries(snapshot.plotIssues ?? {})) {
+      plotHistory.addRow([mapId, key, plotIds.get(key) ?? (key.startsWith('cell:') ? undefined : key), '', 'Ocorrência do croqui', issue.kind, issue.updatedAt, issue.note, issue.replacementGenotype, '', '', issue.cleared]);
+    }
     for (const plot of snapshot.plots ?? []) {
       const id = plot.allocationId ?? plot.trialId;
       const name = allocations.get(id)?.name ?? id;
