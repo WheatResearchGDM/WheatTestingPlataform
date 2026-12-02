@@ -1,0 +1,12 @@
+const assert = require('node:assert/strict');
+const load = require('./load-typescript.cjs')();
+const { areaSquareMeters, lineLengthMeters, utmToLonLat } = load('lib/localGIS.ts');
+const polygon = { type: 'Polygon', coordinates: [[[0,0],[0.001,0],[0.001,0.001],[0,0.001],[0,0]]] };
+const area = areaSquareMeters(polygon);
+assert.ok(area > 12000 && area < 13000, 'small equatorial polygon area is plausible');
+const distance = lineLengthMeters([[0,0],[0.001,0]]);
+assert.ok(distance > 110 && distance < 112, 'distance uses geodesic meters');
+const [longitude, latitude] = utmToLonLat(500000, 6800000, 22, 'S');
+assert.ok(Math.abs(longitude + 51) < 0.01, 'UTM zone central meridian');
+assert.ok(latitude < -28 && latitude > -29, 'southern hemisphere latitude');
+console.log('Local GIS area, distance, and UTM conversion passed.');
