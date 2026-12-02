@@ -27,3 +27,53 @@ assert.equal(spreadsheetText(merged.getCell('B1')), '');
 const safe = parsePlantingSheet(merged, () => undefined);
 assert.equal(safe.map((plot) => plot.plotId).join(','), '000,0,TRAT-02');
 console.log('Excel import: sparse sheets, formatting outside map, leading zeros, formula results, colors and duplicate validation passed.');
+
+const { readExperimentalWorkbook } = load('lib/experimentalWorkbook.ts');
+const { containsParcel } = load('lib/parcelBoundary.ts');
+const experimental = new Workbook();
+experimental.addWorksheet('VCU P').addRows([
+  ['PlotID', 'ROW', 'COL', 'Genótipo', 'Bloco', 'Comprimento', 'Largura'],
+  ['001', 1, 1, 'G1', 'B1', 2, 1],
+]);
+const eyt = experimental.addWorksheet('EYT T SOFT');
+eyt.addRows([['PlotID', 'Linha', 'Coluna'], ['001', 1, 2]]);
+experimental.addWorksheet('Cronograma').addRows([
+  ['TarefaID', 'Ensaio', 'Atividade', 'Início', 'Fim'],
+  ['vcu-sow', 'VCU P', 'Semeadura', '02/12/2026', '2026-12-03'],
+]);
+const preview = readExperimentalWorkbook(experimental);
+assert.equal(preview.plots.length, 2);
+assert.equal(preview.plots[0].block, 'B1');
+assert.equal(preview.allocations.map(({ name }) => name).join(','), 'VCU P,EYT T SOFT');
+assert.equal(preview.workbookTasks[0].start, '2026-12-02');
+assert.equal(preview.workbookTasks[0].trialName, 'VCU P');
+assert.equal(preview.dimensions.length, 2);
+const { buildFieldPlanning } = load('lib/fieldPlanning.ts');
+const payload = {
+  mapId: 'map-1', mapName: 'Campo piloto', fileName: 'piloto.xlsx',
+  location: { id: 'PFA3', name: 'PFA3', city: 'Passo Fundo', lat: -28, lng: -52 },
+  plannedSowingDate: '2026-12-02', areaType: 'Ensaios', plots: preview.plots,
+  allocations: preview.allocations.map((item) => ({ ...item, firstPlotCoordinate: [-28.1, -52.2] })),
+  plotIssues: {}, workbookTasks: preview.workbookTasks,
+};
+const context = { program: 'U', rha: 'RHA_1', harvestName: 'Safra 2026' };
+const initial = { locations: [], trials: [], schedule: [], activities: [], source: [], updatedAt: '' };
+const snapshot = buildFieldPlanning(payload, initial, [], context);
+assert.equal(snapshot.schedule.length, 1);
+assert.equal(snapshot.schedule[0].trialId, snapshot.trials[0].id);
+assert.equal(snapshot.schedule[0].destination.lat, -28.1);
+snapshot.schedule[0].status = 'Concluído';
+const reimport = buildFieldPlanning(payload, snapshot, [], context);
+assert.equal(reimport.schedule.length, 1);
+assert.equal(reimport.schedule[0].status, 'Concluído');
+eyt.getCell('C2').value = 1;
+assert.throws(() => readExperimentalWorkbook(experimental), /ROW\/COL repetidos/);
+
+const boundary = { type: 'Polygon', coordinates: [
+  [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]],
+  [[4, 4], [6, 4], [6, 6], [4, 6], [4, 4]],
+] };
+assert.ok(containsParcel(boundary, [[1, 1], [2, 1], [2, 2], [1, 2]]));
+assert.ok(!containsParcel(boundary, [[-1, 1], [2, 1], [2, 2], [-1, 2]]));
+assert.ok(!containsParcel(boundary, [[3, 3], [7, 3], [7, 7], [3, 7]]));
+console.log('Experimental workbook, imported agenda, reimport, and parcel boundary checks passed.');
