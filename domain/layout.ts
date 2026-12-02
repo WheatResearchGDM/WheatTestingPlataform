@@ -1,4 +1,6 @@
-export type LayoutPlot = { plotId: string; row: number; col: number; genotype: string; genealogy?: string; trialId: string; sourceTrialId?: string; allocationId?: string; excelColor?: string };
+import type { ActivityTemplate } from './types';
+
+export type LayoutPlot = { plotId: string; row: number; col: number; trialRow?: number; trialCol?: number; genotype: string; genealogy?: string; trialId: string; sourceTrialId?: string; allocationId?: string; excelColor?: string };
 
 export type MapStyle = 'satellite' | 'google' | 'street';
 
@@ -13,7 +15,7 @@ export type LayoutSettings = { generatedFromList?: boolean; widthHorizontal?: bo
 
 export type AreaMetadata = { city: string; areaType: string; plannedSowingDate: string; detectionThreshold: number; mapId?: string; mapName?: string };
 
-export type LayoutSnapshot = { plots: LayoutPlot[] | null; fileName: string; savedAt: string; settings?: Partial<LayoutSettings>; allocations?: TrialAllocation[]; plotIssues?: Record<string, PlotIssue>; plotHistory?: Record<string, PlotHistoryEntry[]>; metadata?: AreaMetadata };
+export type LayoutSnapshot = { plots: LayoutPlot[] | null; fileName: string; savedAt: string; settings?: Partial<LayoutSettings>; allocations?: TrialAllocation[]; plotIssues?: Record<string, PlotIssue>; plotHistory?: Record<string, PlotHistoryEntry[]>; activityTemplates?: ActivityTemplate[]; metadata?: AreaMetadata };
 
-export type LayoutFinalization = { storageUpdates?: Record<string, string | null>; continueEditing?: boolean; mapId: string; mapName: string; location: { id: string; name: string; city: string; lat: number; lng: number; region?: string; rha?: string }; areaType: string; plannedSowingDate: string; fileName: string; allocations: Array<TrialAllocation & { firstPlotCoordinate: [number, number] }>; plots: LayoutPlot[]; plotIssues: Record<string, PlotIssue> };
+export type LayoutFinalization = { storageUpdates?: Record<string, string | null>; continueEditing?: boolean; mapId: string; mapName: string; location: { id: string; name: string; city: string; lat: number; lng: number; region?: string; rha?: string }; areaType: string; plannedSowingDate: string; fileName: string; allocations: Array<TrialAllocation & { firstPlotCoordinate: [number, number] }>; plots: LayoutPlot[]; plotIssues: Record<string, PlotIssue>; activityTemplates?: ActivityTemplate[] };
 
