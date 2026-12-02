@@ -968,6 +968,14 @@ button,input,select,textarea { font-family:Calibri,"Segoe UI",Arial,sans-serif; 
 .local-gis-drawer>nav button { flex:0 0 auto; padding:7px 9px; border:0; border-radius:8px; background:transparent; color:#647267; font-size:12px; }
 .local-gis-drawer>nav button.active { background:#e8f1e8; color:#24583c; font-weight:700; }
 .local-gis-drawer-body { flex:1; overflow:auto; padding:12px 14px; }
+.local-gis-integrated-croqui { min-width:0; }
+.local-gis-integrated-croqui .management-grid { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; }
+.local-gis-integrated-croqui .management-grid>.card { min-width:0; padding:12px; }
+.local-gis-integrated-croqui .managed-location-header { display:flex; flex-wrap:wrap; }
+.local-gis-integrated-croqui .managed-map-folder>header { display:grid; grid-template-columns:1fr; gap:8px; }
+.local-gis-integrated-croqui .managed-map-folder>header>* { min-width:0; }
+.local-gis-trial-gate { display:grid; gap:8px; padding:14px; border:1px solid #dce4db; border-radius:10px; background:#f7f9f6; color:#344b3a; }
+.local-gis-trial-gate p { margin:0; color:#68776b; font-size:13px; }
 .local-gis-form { display:grid; gap:11px; }
 .local-gis-form>label { display:grid; gap:5px; color:#4d5e51; font-size:12px; font-weight:600; }
 .local-gis-form input,.local-gis-form select,.local-gis-form textarea { width:100%; min-height:38px; padding:8px 10px; border:1px solid #d6dfd5; border-radius:8px; background:#fff; color:#20392b; font:inherit; font-size:14px; }
