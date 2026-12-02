@@ -32,7 +32,7 @@ export function buildFieldPlanning(payload: LayoutFinalization, current: Harvest
   // Keep omitted trials that already have field records; removing them here would orphan or erase operational history.
   const protectedIds = new Set(previousTrials.filter((trial) => removedIds.has(trial.id) && current.activities.some((activity) => activity.trial === trial.id)).map((trial) => trial.id));
   const preservedIds = new Set([...retainedIds, ...protectedIds]);
-  const selectedTemplates = templates.filter((template) => template.enabled && (template.categories.includes(payload.areaType) || template.categories.includes('*')));
+  const selectedTemplates = payload.activityTemplates ? payload.activityTemplates.filter((template) => template.enabled) : templates.filter((template) => template.enabled && (template.categories.includes(payload.areaType) || template.categories.includes('*')));
   const newPlans: PlannedActivity[] = selectedTemplates.map((template) => {
     const id = `${payload.location.id}-${payload.mapId}-${template.id}`;
     const previous = current.schedule.find((plan) => plan.id === id);
@@ -44,7 +44,9 @@ export function buildFieldPlanning(payload: LayoutFinalization, current: Harvest
     return { ...previous, id, trialId: previous && preservedIds.has(previous.trialId) ? previous.trialId : newTrials[0].id, locationId: payload.location.id, areaCategory: payload.areaType, activityTemplateId: template.id, activity: template.name, category: template.stage, start: date, end: date, owner: previous?.owner ?? 'Wheat Team', priority: previous?.priority ?? 'Normal', status: previous?.status ?? 'Não iniciado', notes: previous?.notes ?? `Atividade de ${payload.areaType}`, originalStart: previous?.originalStart ?? date, originalEnd: previous?.originalEnd ?? date, version: previous ? previous.version + Number(previous.start !== date) : 1 };
   });
   const newPlanIds = new Set(newPlans.map((plan) => plan.id));
-  const schedule = [...current.schedule.filter((plan) => !newPlanIds.has(plan.id) && (!removedIds.has(plan.trialId) || protectedIds.has(plan.trialId))), ...newPlans];
+  const mapPlanPrefix = `${payload.location.id}-${payload.mapId}-`;
+  const preservedMapPlans = current.schedule.filter((plan) => plan.id.startsWith(mapPlanPrefix) && !newPlanIds.has(plan.id) && (plan.status === 'Concluído' || current.activities.some((activity) => activity.plannedId === plan.id)));
+  const schedule = [...current.schedule.filter((plan) => !plan.id.startsWith(mapPlanPrefix) && (!removedIds.has(plan.trialId) || protectedIds.has(plan.trialId))), ...preservedMapPlans, ...newPlans];
   const trials = [...current.trials.filter((trial) => !previousTrials.some((previous) => previous.id === trial.id) || protectedIds.has(trial.id)), ...newTrials];
   const localTrials = trials.filter((trial) => trial.locationId === payload.location.id);
   const location = { ...existingLocation, ...payload.location, city, program: existingLocation?.program ?? context.program, rha: context.rha, region: context.rha, trials: localTrials.length, plots: localTrials.reduce((sum, trial) => sum + trial.plots, 0), status: existingLocation?.status ?? 'ok' as const };
