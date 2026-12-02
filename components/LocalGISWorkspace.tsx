@@ -8,6 +8,7 @@ import type { LayoutSnapshot } from '../domain/layout';
 import { readMapCatalog } from '../lib/mapStorage';
 import { getMapFolderId, getMapFolderName } from '../lib/mapFolders';
 import { parseLayout } from '../lib/layoutStorage';
+import { addLocalGISTab, removeLocalGISTab } from '../lib/localGISNavigation';
 import {
   areaSquareMeters, geometryBounds, lineLengthMeters, lonLatToUtm, makeId, newLocalGISRecord, utmToLonLat,
   type LocalAttachment, type LocalFeature, type LocalGISRecord, type LocalGeometry, type LocalLayer, type Position,
@@ -22,6 +23,7 @@ type Props = {
 };
 type Tool = 'pan' | 'boundary' | 'subarea' | 'marker' | 'measure';
 type PanelTab = 'overview' | 'trials' | 'subareas' | 'history' | 'attachments' | 'settings';
+type LocalGISSession = { record: LocalGISRecord; selectedMapId: string | null; tab: PanelTab; points: Position[]; tool: Tool };
 
 function leafletPositions(points: Position[]) { return points.map(([lng, lat]) => [lat, lng] as [number, number]); }
 function geometryPolygons(geometry: LocalGeometry | null): Position[][][] {
@@ -212,6 +214,8 @@ export default function LocalGISWorkspace({ harvestId, harvestName, locations, t
   const [mapCatalogs, setMapCatalogs] = useState<Record<string, LayoutSnapshot[]>>({});
   const [selectedMapId, setSelectedMapId] = useState<string | null>(null);
   const [record, setRecord] = useState<LocalGISRecord | null>(null);
+  const [openTabIds, setOpenTabIds] = useState<string[]>([]);
+  const sessionCache = useRef(new Map<string, LocalGISSession>());
   const [tool, setTool] = useState<Tool>('pan');
   const [tab, setTab] = useState<PanelTab>('overview');
   const [points, setPoints] = useState<Position[]>([]);
@@ -229,6 +233,54 @@ export default function LocalGISWorkspace({ harvestId, harvestName, locations, t
   const [mapZoomLevel, setMapZoomLevel] = useState(15);
   const [fitToken, setFitToken] = useState(0);
   useEffect(() => { void listLocalGIS(harvestId).then((items) => setRecords(items as LocalGISRecord[])).catch((error) => setMessage(error instanceof Error ? error.message : 'Falha ao carregar locais GIS.')); }, [harvestId]);
+  function rememberCurrentSession() {
+    if (!record) return;
+    sessionCache.current.set(record.id, { record, selectedMapId, tab, points: [...points], tool });
+  }
+  useEffect(() => {
+    if (!record) return;
+    sessionCache.current.set(record.id, { record, selectedMapId, tab, points: [...points], tool });
+  }, [record, selectedMapId, tab, points, tool]);
+  function focusSession(nextRecord: LocalGISRecord, defaults: Partial<LocalGISSession> = {}) {
+    rememberCurrentSession();
+    const cached = sessionCache.current.get(nextRecord.id);
+    const next: LocalGISSession = cached ?? {
+      record: nextRecord, selectedMapId: defaults.selectedMapId ?? null,
+      tab: defaults.tab ?? 'overview', points: defaults.points ?? [], tool: defaults.tool ?? 'pan',
+    };
+    sessionCache.current.set(nextRecord.id, next);
+    setOpenTabIds((current) => addLocalGISTab(current, nextRecord.id));
+    setRecord(next.record); setSelectedMapId(next.selectedMapId); setTab(next.tab);
+    setPoints([...next.points]); setTool(next.tool); setFitToken((value) => value + 1);
+    setPanelOpen(true); setMessage('');
+  }
+  function activateOpenTab(id: string) {
+    const session = sessionCache.current.get(id);
+    if (!session) return;
+    rememberCurrentSession();
+    setOpenTabIds((current) => addLocalGISTab(current, id));
+    setRecord(session.record); setSelectedMapId(session.selectedMapId); setTab(session.tab);
+    setPoints([...session.points]); setTool(session.tool); setFitToken((value) => value + 1);
+    setPanelOpen(true); setMessage('');
+  }
+  function hasUnsavedEdits(target: LocalGISRecord) {
+    const saved = records.find((item) => item.id === target.id);
+    if (saved) return JSON.stringify(saved) !== JSON.stringify(target);
+    return Boolean(target.code.trim() || target.name.trim() || target.boundary || target.subAreaLayers.length || target.attachments.length);
+  }
+  function closeOpenTab(id: string) {
+    const target = record?.id === id ? record : sessionCache.current.get(id)?.record;
+    if (target && hasUnsavedEdits(target) && !window.confirm('Este local tem alterações ainda não salvas. Fechar a aba e descartar o rascunho?')) return;
+    const remaining = removeLocalGISTab(openTabIds, id);
+    setOpenTabIds(remaining);
+    if (record?.id === id) {
+      const fallback = remaining[remaining.length - 1];
+      if (fallback) activateOpenTab(fallback);
+      else { setRecord(null); setSelectedMapId(null); setPoints([]); setTool('pan'); setTab('overview'); setPanelOpen(false); }
+    }
+    sessionCache.current.delete(id);
+  }
+
   async function refreshMapCatalogs() {
     const locationIds = [...new Set([...locations.map((location) => location.id), ...records.map((item) => item.code).filter(Boolean)])];
     const entries = await Promise.all(locationIds.map(async (locationId) => {
@@ -239,17 +291,29 @@ export default function LocalGISWorkspace({ harvestId, harvestName, locations, t
   }
   useEffect(() => { void refreshMapCatalogs(); }, [harvestId, locations, records]);
   const knownCodes = useMemo(() => new Set(records.map((item) => item.code.toUpperCase())), [records]);
-  function openCroqui(location: NetworkLocation, mapId: string) { openExisting(location); setSelectedMapId(mapId); setTab('trials'); setPanelOpen(true); }
+  function openCroqui(location: NetworkLocation, mapId: string) {
+    openExisting(location);
+    setSelectedMapId(mapId); setTab('trials'); setTool('pan'); setPoints([]); setPanelOpen(true);
+  }
 
   function openExisting(location: NetworkLocation) {
-    setSelectedMapId(null);
     const found = records.find((item) => item.code === location.id);
-    if (found) { setFitToken((value) => value + 1); setRecord(found); setTab('overview'); setTool('pan'); setPanelOpen(true); setPoints([]); return; }
-    const next = newLocalGISRecord(harvestId, location.lat, location.lng);
-    next.id = location.id; next.code = location.id; next.name = location.name; next.city = location.city.replace(/\s*-\s*[A-Z]{2}$/,''); next.uf = 'RS'; next.category = 'Pesquisa agrícola'; next.owner = ''; next.rha = location.rha ?? 'RHA_1'; setFitToken((value) => value + 1); setRecord(next); setTab('overview'); setTool('pan'); setPanelOpen(true); setPoints([]);
+    const next = found ?? newLocalGISRecord(harvestId, location.lat, location.lng);
+    if (!found) {
+      next.id = location.id; next.code = location.id; next.name = location.name;
+      next.city = location.city.replace(/\s*-\s*[A-Z]{2}$/,''); next.uf = 'RS';
+      next.category = 'Pesquisa agrícola'; next.owner = ''; next.rha = location.rha ?? 'RHA_1';
+    }
+    focusSession(next, { tab: 'overview', tool: 'pan', selectedMapId: null, points: [] });
   }
-  function openStored(saved: LocalGISRecord) { setSelectedMapId(null); setFitToken((value) => value + 1); setRecord(saved); setTab('overview'); setTool('pan'); setPanelOpen(true); setPoints([]); }
-  function newLocal() { if (locked) { setMessage('A safra está encerrada. Reabra-a para cadastrar locais.'); return; } setSelectedMapId(null); const next = newLocalGISRecord(harvestId); setFitToken((value) => value + 1); setRecord(next); setTab('overview'); setTool('boundary'); setPanelOpen(true); setPoints([]); }
+  function openStored(saved: LocalGISRecord) {
+    focusSession(saved, { tab: 'overview', tool: 'pan', selectedMapId: null, points: [] });
+  }
+  function newLocal() {
+    if (locked) { setMessage('A safra está encerrada. Reabra-a para cadastrar locais.'); return; }
+    const next = newLocalGISRecord(harvestId);
+    focusSession(next, { tab: 'overview', tool: 'boundary', selectedMapId: null, points: [] });
+  }
   function patchRecord(patch: Partial<LocalGISRecord>) { setRecord((current) => current ? { ...current, ...patch } : current); }
 
   function onMapPoint(point: Position) {
@@ -299,13 +363,14 @@ export default function LocalGISWorkspace({ harvestId, harvestName, locations, t
     finally { setBusy(false); }
   }
   function setSearchCenter(lng: number, lat: number) {
-    if (record) patchRecord({ center: [lng, lat], zoom: 17 });
-    else {
+    if (record) {
+      patchRecord({ center: [lng, lat], zoom: 17 });
+      setFitToken((value) => value + 1);
+    } else {
       const draft = newLocalGISRecord(harvestId, lat, lng);
       draft.zoom = 17;
-      setRecord(draft); setTab('overview'); setTool('pan'); setPanelOpen(true);
+      focusSession(draft, { tab: 'overview', tool: 'pan', selectedMapId: null, points: [] });
     }
-    setFitToken((value) => value + 1);
   }
   async function searchPlace() {
     if (!search.trim()) return;
@@ -366,6 +431,15 @@ export default function LocalGISWorkspace({ harvestId, harvestName, locations, t
     if (!record || !customField.trim()) return;
     patchRecord({ customProperties: { ...record.customProperties, [customField.trim()]: customValue } }); setCustomField(''); setCustomValue('');
   }
+  function leaveGIS() {
+    const hasDrafts = openTabIds.some((id) => {
+      const target = record?.id === id ? record : sessionCache.current.get(id)?.record;
+      return Boolean(target && hasUnsavedEdits(target));
+    });
+    if (hasDrafts && !window.confirm('Há alterações não salvas em uma ou mais abas. Sair e descartar os rascunhos?')) return;
+    setRecord(null); setOpenTabIds([]); sessionCache.current.clear(); setSelectedMapId(null); setTool('pan'); setPoints([]); onExit();
+  }
+
   const mapCenter = record?.center ?? [-53.05, -29.63] as Position;
   const recordSaved = Boolean(record && records.some((item) => item.id === record.id));
   const statusPoint = cursorPosition ?? record?.center ?? null;
@@ -410,13 +484,21 @@ export default function LocalGISWorkspace({ harvestId, harvestName, locations, t
           <input aria-label="Buscar endereço, nome, coordenada Lat/Long ou UTM" value={search} onChange={(event) => setSearch(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void searchPlace(); }} placeholder="Buscar endereço, local, Lat/Long ou UTM" />
           <button type="button" onClick={() => void searchPlace()} disabled={busy}>Buscar</button>
         </label>
-        <div className="local-gis-open-tabs" aria-label="Locais ativos">
-          <button type="button" className="active" onClick={() => record && setPanelOpen(true)} title={record?.name || record?.code || 'Selecione um local'}>{record?.name || record?.code || 'Mapa da safra'}</button>
+        <div className="local-gis-open-tabs" aria-label="Locais abertos">
+          {openTabIds.map((id) => {
+            const session = sessionCache.current.get(id);
+            const openedRecord = record?.id === id ? record : session?.record ?? records.find((item) => item.id === id);
+            const label = openedRecord?.name || openedRecord?.code || 'Novo local';
+            return <span className="local-gis-tab" key={id}>
+              <button type="button" className={record?.id === id ? 'active' : ''} onClick={() => activateOpenTab(id)} title={label}>{label}</button>
+              <button type="button" className="local-gis-tab-close" onClick={() => closeOpenTab(id)} aria-label={'Fechar ' + label} title="Fechar aba">×</button>
+            </span>;
+          })}
           <button type="button" className="local-gis-new-tab" disabled={locked} aria-label="Novo local" title="Novo local (N)" onClick={newLocal}>＋</button>
         </div>
       </div>
       <div className="local-gis-head-actions">
-        <button type="button" onClick={() => { setRecord(null); setTool('pan'); onExit(); }}>Voltar</button>
+        <button type="button" onClick={leaveGIS}>Voltar</button>
       </div>
     </header>
 
@@ -532,7 +614,7 @@ export default function LocalGISWorkspace({ harvestId, harvestName, locations, t
         {tab === 'settings' && <div className="local-gis-form"><p>Preferências da navegação e formatos de exportação deste local.</p><label>Camada base<select value={record.baseLayer} onChange={(event) => patchRecord({baseLayer:event.target.value as LocalGISRecord['baseLayer']})}><option value="satellite">Satélite</option><option value="hybrid">Híbrido</option><option value="terrain">Terreno</option><option value="street">Ruas</option></select></label><label>Centro do mapa<input value={record.center[1].toFixed(6) + ', ' + record.center[0].toFixed(6)} onChange={(event) => { const match=event.target.value.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/); if(match) patchRecord({center:[Number(match[2]),Number(match[1])]}); }} /></label><button type="button" onClick={() => record && exportGeoJson(record)}>Exportar GeoJSON</button><button type="button" onClick={() => record && exportKml(record)}>Exportar KML</button></div>}
       </div>
       {tab !== 'trials' && <footer className="local-gis-inspector-actions">
-        <button type="button" className="secondary-button" onClick={() => { const saved = records.find((item) => item.id === record.id); if (saved) { setRecord(saved); setMessage('Alterações descartadas.'); } else { setRecord(null); setPanelOpen(false); setPoints([]); setTool('pan'); } }}>Cancelar</button>
+        <button type="button" className="secondary-button" onClick={() => { const saved = records.find((item) => item.id === record.id); if (saved) { setRecord(saved); sessionCache.current.set(saved.id, { record: saved, selectedMapId, tab, points: [], tool: 'pan' }); setMessage('Alterações descartadas.'); } else closeOpenTab(record.id); }}>Cancelar</button>
         <button type="button" className="primary-button" disabled={locked || busy} onClick={() => void saveRecord()}>{busy ? 'Salvando…' : recordSaved ? 'Salvar alterações' : 'Salvar Local'}</button>
       </footer>}
     </aside>}

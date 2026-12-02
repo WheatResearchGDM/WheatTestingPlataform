@@ -1208,3 +1208,10 @@ button,input,select,textarea { font-family:Calibri,"Segoe UI",Arial,sans-serif; 
 @media (max-width:480px) {
   .local-gis-leaflet .leaflet-top.leaflet-left { display:none; }
 }
+
+.local-gis-tab { display:flex; flex:0 0 auto; align-items:center; max-width:250px; overflow:hidden; border:1px solid #dbe7d9; border-radius:7px; background:#f1f5ef; }
+.local-gis-tab>button:first-child { max-width:218px; border:0; border-radius:6px 0 0 6px; background:transparent; }
+.local-gis-tab>button:first-child.active { border:0; border-radius:6px 0 0 6px; background:#eaf2e8; }
+.local-gis-open-tabs .local-gis-tab-close { width:24px; min-width:24px; max-width:24px; min-height:27px; padding:0; border:0; border-left:1px solid #dbe7d9; border-radius:0 6px 6px 0; background:transparent; color:#728174; font-size:16px; }
+.local-gis-open-tabs .local-gis-tab-close:hover { background:#fbeeed; color:#9f4743; }
+.local-gis-tab:focus-within { outline:2px solid #89b58b; outline-offset:1px; }
