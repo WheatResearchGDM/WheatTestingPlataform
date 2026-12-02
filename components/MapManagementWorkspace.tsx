@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Activity, PlannedActivity, Trial } from '../domain/types';
+import type { Activity, ActivityTemplate, PlannedActivity, Trial } from '../domain/types';
 import type { IssueKind, LayoutFinalization, LayoutPlot, LayoutSnapshot, PlotHistoryEntry } from '../domain/layout';
 import type { NetworkLocation } from './NetworkMap';
 import { mapCatalogIndex, readMapCatalog, writeMapCatalog } from '../lib/mapStorage';
@@ -20,6 +20,8 @@ const fallbackPalette = ['#527c68', '#ca864b', '#6c83b1', '#9a6ea4', '#a59445', 
 
 type Props = {
   harvestId: string;
+  harvestName: string;
+  activityTemplates: ActivityTemplate[];
   locations: NetworkLocation[];
   trials: Trial[];
   activities: Activity[];
@@ -138,7 +140,7 @@ function PlotCanvas({ snapshot, focusedAllocationId, selectedPlotId, onSelectPlo
   return <div className="light-map-canvas-wrap"><canvas ref={canvasRef} aria-label="Pré-visualização leve dos polígonos do croqui" />{plots.length > 0 && <span className="light-map-count">{plots.length.toLocaleString('pt-BR')} parcelas · canvas</span>}</div>;
 }
 
-export default function MapManagementWorkspace({ harvestId, locations, trials, activities, schedule, locked, onTrial, onFinalize, onManageCatalog }: Props) {
+export default function MapManagementWorkspace({ harvestId, harvestName, activityTemplates, locations, trials, activities, schedule, locked, onTrial, onFinalize, onManageCatalog }: Props) {
   const [locationSearch, setLocationSearch] = useState('');
   const [trialSearch, setTrialSearch] = useState('');
   const [groupFilter, setGroupFilter] = useState<string>('Todos');
@@ -388,7 +390,7 @@ export default function MapManagementWorkspace({ harvestId, locations, trials, a
 
   return <section className="map-management-workspace">
     <header className="map-management-heading"><div><span className="eyebrow">NAVEGAÇÃO LEVE · SAFRA</span><h1>Locais, mapas e ensaios</h1><p>Explore as pastas sem carregar o mapa pesado. Os polígonos são desenhados em canvas; o editor completo abre somente quando você escolhe editar.</p></div><div className="map-management-actions"><button className="secondary-button" onClick={onManageCatalog}>Gerenciamento completo</button><button className="primary-button" disabled={locked || controlImporting || savingPlotControl || !selectedLocation} onClick={() => openEditor(true)}>＋ Novo croqui</button></div></header>
-    <div className="map-management-layout">
+    <nav className="folder-breadcrumb" aria-label="Hierarquia de pastas"><span>Safra · {harvestName}</span><span>Local · {selectedLocation?.name ?? 'Selecione um local'}</span><span>Croqui · {selectedSnapshot ? getMapFolderName(selectedSnapshot) : 'Selecione uma pasta'}</span><span>Ensaios/parcelas · {mapTrials.length.toLocaleString('pt-BR')} ensaios</span></nav><div className="map-management-layout">
       <aside className="map-location-browser"><label>Buscar local<input value={locationSearch} onChange={(event) => setLocationSearch(event.target.value)} placeholder="Nome, código ou município" /></label><div className="map-location-list">{filteredLocations.map((location) => { const count = trialCountsByLocation.get(location.id) ?? 0; return <button disabled={controlImporting} key={location.id} className={location.id === selectedLocation?.id ? 'active' : ''} onClick={() => { setSelectedLocationId(location.id); setTrialSearch(''); setGroupFilter('Todos'); }}><b>{location.name}</b><small>{location.id} · {location.city}</small><span>{count} ensaios</span></button>; })}{!filteredLocations.length && <p>Nenhum local corresponde à busca.</p>}</div><button className="text-action map-new-location" onClick={onManageCatalog}>＋ Cadastrar ou editar local</button></aside>
       <div className="map-management-main">{!selectedLocation ? <section className="card no-results"><h2>Nenhum local disponível</h2><p>Cadastre um local no Gerenciamento completo.</p></section> : <>
         <section className="map-folder-toolbar"><div><span className="eyebrow">{selectedLocation.id} · {selectedLocation.city}</span><h2>{selectedLocation.name}</h2></div><label>Croqui<select value={selectedMapId} disabled={controlImporting || loadingFolders || !folders.length} onChange={(event) => { setSelectedMapId(event.target.value); setPreviewSnapshot(null); setSelectedPlot(null); setFocusedTrialId(''); }}>{folders.map((folder) => <option key={getMapFolderId(folder)} value={getMapFolderId(folder)}>{getMapFolderName(folder)}</option>)}</select></label></section>
@@ -403,6 +405,6 @@ export default function MapManagementWorkspace({ harvestId, locations, trials, a
         </>}
       </>}</div>
     </div>
-    {editorOpen && selectedLocation && <div className="map-workspace-editor"><FieldLayoutMap harvestId={harvestId} location={selectedLocation} trials={trials.filter((trial) => trial.locationId === selectedLocation.id)} initialMapId={createNewMap ? undefined : mapId} createNewMap={createNewMap} onClose={() => { setEditorOpen(false); setCreateNewMap(false); void refreshFolders(); }} onFinalize={(payload) => { onFinalize(payload); setSelectedMapId(payload.mapId); window.setTimeout(() => void refreshFolders(), 0); }} /></div>}
+    {editorOpen && selectedLocation && <div className="map-workspace-editor"><FieldLayoutMap harvestId={harvestId} activityTemplates={activityTemplates} location={selectedLocation} trials={trials.filter((trial) => trial.locationId === selectedLocation.id)} initialMapId={createNewMap ? undefined : mapId} createNewMap={createNewMap} onClose={() => { setEditorOpen(false); setCreateNewMap(false); void refreshFolders(); }} onFinalize={(payload) => { onFinalize(payload); setSelectedMapId(payload.mapId); window.setTimeout(() => void refreshFolders(), 0); }} /></div>}
   </section>;
 }
