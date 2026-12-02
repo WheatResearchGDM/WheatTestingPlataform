@@ -84,3 +84,34 @@
 .list-layout-body table { display:table; width:100%; border-collapse:collapse; }
 .list-layout-body th,.list-layout-body td { border:1px solid var(--ui-border); padding:6px; white-space:nowrap; }
 @media (max-width:760px) { .layout-save-toolbar { padding:10px; gap:8px; }.layout-save-actions { width:100%; }.layout-save-actions button { flex:1; font-size:12px; padding:8px; }.layout-save-toolbar>[role] { font-size:12px; }.list-layout-dialog>footer { padding:12px; flex-wrap:wrap; }.list-layout-dialog>footer button { width:100%; } }
+
+/* Allocating a map replaces the navigation shell. The controls occupy the only Inspector. */
+.local-gis-allocation-shell .layout-modal-embedded { position:absolute; inset:0; z-index:auto; }
+.local-gis-allocation-shell .layout-dialog { display:grid; grid-template-rows:auto minmax(0,1fr) auto; overflow:hidden; }
+.local-gis-allocation-shell .layout-dialog > header { min-height:0; padding:8px 14px; }
+.local-gis-allocation-shell .layout-dialog > header h2 { font-size:18px; }
+.local-gis-allocation-shell .layout-workspace { position:relative; display:grid; grid-template:"map inspector" minmax(0,1fr) / minmax(0,1fr) minmax(0,400px); overflow:hidden; }
+.local-gis-allocation-shell .layout-workspace > aside { grid-area:inspector; z-index:401; grid-template-columns:minmax(0,1fr); overflow:auto; overflow-wrap:anywhere; border:0; border-left:1px solid #d9dfd8; }
+.local-gis-allocation-shell .layout-workspace > .layout-map { grid-area:map; min-height:0; }
+.local-gis-allocation-shell .layout-leaflet { min-height:0; }
+.local-gis-allocation-shell .layout-map-hint { z-index:400; }
+.local-gis-allocation-shell .layout-save-toolbar { z-index:auto; }
+@media (max-width:760px) {
+  .local-gis-allocation-shell .layout-workspace { grid-template:"map" minmax(120px,1fr) "inspector" minmax(0,42%) / minmax(0,1fr); }
+  .local-gis-allocation-shell .layout-workspace > aside { border-left:0; border-top:1px solid #d9dfd8; }
+}
+
+.local-gis-allocation-shell .layout-dialog { isolation:isolate; }
+.local-gis-allocation-shell .layout-dialog > header,
+.local-gis-allocation-shell .layout-save-toolbar { position:relative; z-index:402; }
+.local-gis-allocation-shell .layout-workspace { position:static; }
+.local-gis-allocation-shell .layout-workspace > .layout-map { position:absolute; inset:0; z-index:0; }
+.local-gis-allocation-shell .leaflet-top { top:74px; }
+.local-gis-allocation-shell .leaflet-bottom { bottom:105px; }
+.local-gis-allocation-shell .layout-map-hint { left:12px; bottom:112px; transform:none; width:max-content; max-width:min(65vw,530px); }
+.local-gis-allocation-shell .layout-zoom-indicator { top:74px; right:416px; }
+@media (max-width:760px) {
+  .local-gis-allocation-shell .leaflet-bottom { bottom:0; }
+  .local-gis-allocation-shell .layout-map-hint { display:none; }
+  .local-gis-allocation-shell .layout-zoom-indicator { right:12px; }
+}

@@ -1215,3 +1215,42 @@ button,input,select,textarea { font-family:Calibri,"Segoe UI",Arial,sans-serif; 
 .local-gis-open-tabs .local-gis-tab-close { width:24px; min-width:24px; max-width:24px; min-height:27px; padding:0; border:0; border-left:1px solid #dbe7d9; border-radius:0 6px 6px 0; background:transparent; color:#728174; font-size:16px; }
 .local-gis-open-tabs .local-gis-tab-close:hover { background:#fbeeed; color:#9f4743; }
 .local-gis-tab:focus-within { outline:2px solid #89b58b; outline-offset:1px; }
+
+/* The base map spans the viewport. Grid cells reserve independent slots for HUD controls. */
+.local-gis-exclusive {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,var(--gis-inspector,400px));
+  grid-template-rows:auto minmax(0,1fr) 28px;
+  grid-template-areas:"context tools" "list inspector" "status status";
+  gap:8px 12px;
+  padding:12px 12px 0;
+}
+.local-gis-exclusive[data-state="CREATE_LOCATION"] { --gis-inspector:380px; }
+.local-gis-exclusive > :is(.local-gis-header,.local-gis-toolbar,.local-gis-browser,.local-gis-drawer,.local-gis-statusbar,.local-gis-open-drawer) {
+  position:relative; inset:auto; width:auto; min-width:0; max-width:none; max-height:none; margin:0;
+}
+.local-gis-exclusive > .local-gis-header { grid-area:context; width:min(100%,510px); min-height:0; align-self:start; }
+.local-gis-exclusive > .local-gis-toolbar { grid-area:tools; justify-content:flex-start; align-self:start; }
+.local-gis-exclusive > .local-gis-browser { grid-area:list; width:min(100%,280px); }
+.local-gis-exclusive > .local-gis-drawer { grid-area:inspector; overflow:hidden; display:flex; flex-direction:column; overflow-wrap:anywhere; }
+.local-gis-exclusive .local-gis-drawer-body { flex:1; overflow:auto; }
+.local-gis-exclusive .local-gis-inspector-tabs { flex-wrap:wrap; overflow:visible; }
+.local-gis-exclusive .local-gis-more-tabs[open] > div { position:static; min-width:0; }
+.local-gis-exclusive > .local-gis-open-drawer { grid-area:inspector; justify-self:end; align-self:start; }
+.local-gis-exclusive > .local-gis-statusbar { grid-area:status; margin-inline:-12px; }
+.local-gis-exclusive .local-gis-message { bottom:42px; }
+.local-gis-exclusive .local-gis-measure-readout { left:12px; max-width:min(95vw,420px); }
+.local-gis-exclusive[data-state="EXPLORE"] .local-gis-measure-readout { display:none; }
+.local-gis-exclusive .local-gis-tools-more[open] > div { position:static; min-width:0; }
+.local-gis-exclusive .local-gis-leaflet .leaflet-control-attribution { margin-bottom:28px; }
+.local-gis-exclusive .local-gis-leaflet .leaflet-top.leaflet-left { display:block; top:132px; left:0; }
+.local-gis-exclusive[data-state="EXPLORE"] .local-gis-leaflet .leaflet-top.leaflet-left { left:min(292px,42vw); }
+.local-gis-exclusive .local-gis-head-actions { display:flex; }
+.local-gis-exclusive .local-gis-open-tabs { overflow-x:auto; }
+@media (max-width:760px) {
+  .local-gis-exclusive { grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto minmax(0,1fr) 28px; grid-template-areas:"context" "tools" "inspector" "status"; }
+  .local-gis-exclusive > .local-gis-browser { grid-area:inspector; width:min(100%,280px); max-height:45dvh; }
+  .local-gis-exclusive > .local-gis-drawer { align-self:end; max-height:min(52dvh,100%); }
+  .local-gis-exclusive > .local-gis-toolbar { flex-wrap:wrap; overflow:visible; }
+  .local-gis-exclusive .local-gis-measure-readout { display:none; }
+}

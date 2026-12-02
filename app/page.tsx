@@ -24,9 +24,10 @@ import MobileAgenda from '../components/MobileAgenda';
 import { PhotoCapture, ActivityPhotoGallery } from '../components/ActivityPhotos';
 import { saveActivityPhotos, deleteActivityPhotos } from '../lib/activityPhotos';
 import { deleteLocationMapCatalogs, mapCatalogIndex, readMapCatalog, writeMapCatalog } from '../lib/mapStorage';
-import { deleteLocalGIS } from '../lib/localGISRepository';
 import { getMapFolderId, getMapFolderName } from '../lib/mapFolders';
 import { plotCellKey } from '../lib/plotIdentity';
+import { getTrialPlots } from '../lib/experimentalPlotLinks';
+import { deleteLocalGIS } from '../lib/localGISRepository';
 import { rhaCode, rhaLabel } from '../lib/rha';
 import {
   importedUsers,
@@ -238,6 +239,7 @@ const programs = [
 export default function Home() {
   const [locations, setLocations] = useState<NetworkLocation[]>(() => readArray('field-wheat-locations-clean-v1'));
   const [trials, setTrials] = useState<Trial[]>(() => readArray('field-wheat-imported-trials-clean-v1'));
+  const [routeStops, setRouteStops] = useState<{ harvestId: string; date: string; ids: string[] }>({ harvestId: '', date: '', ids: [] });
   const [programId, setProgramId] = useState('Brasil');
   const [phase, setPhase] = useState<'login' | 'profile' | 'app'>('login');
   const [savingActivity, setSavingActivity] = useState(false);
@@ -477,8 +479,13 @@ export default function Home() {
     let diseaseDetails: Record<string, string> = {};
     try { if (recordStream === 'field') diseaseDetails = diseaseRecordDetails(disease, data.getAll('diseases').map(String), String(data.get('diseaseNotes') || '')); } catch (error) { setToast((error as Error).message); return; }
     const scope = String(data.get('scope') || data.get('baseScope') || 'Categoria da área');
-    const selectedTrialId = String(data.get('adverseTrial') || '');
-    const matchingTrial = allTrials.find((trial) => trial.id === selectedTrialId) ?? allTrials.find((trial) => trial.id === activePlan?.trialId) ?? allTrials.find((trial) => trial.locationId === locationId && (trial.areaCategory === areaCategory || macroGroupFor(trial) === macroGroup)) ?? selectedTrial;
+    const selectedTrialId = String(data.get('fieldTrialId') || data.get('adverseTrial') || '');
+    const matchingTrial = allTrials.find((trial) => trial.id === selectedTrialId && trial.locationId === locationId) ?? allTrials.find((trial) => trial.id === activePlan?.trialId) ?? allTrials.find((trial) => trial.locationId === locationId && (trial.areaCategory === areaCategory || macroGroupFor(trial) === macroGroup)) ?? selectedTrial;
+    const fieldPlotKey = String(data.get('fieldPlotKey') || '');
+    const latitude = data.get('captureLatitude');
+    const longitude = data.get('captureLongitude');
+    const lat = Number(latitude), lng = Number(longitude);
+    const capturedLocation = latitude && longitude && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : undefined;
     const fillDate = String(data.get('fillPlannedDate') || '');
     const needsFill = data.get('fillPlanted') === 'Não';
     if (needsFill && (!/^\d{4}-\d{2}-\d{2}$/.test(fillDate) || fillDate < String(data.get('date')))) { setToast('Informe a data prevista do plantio do enchimento, igual ou posterior à data do registro.'); return; }
@@ -490,6 +497,8 @@ export default function Home() {
     let recordCommitted = false;
     setSavingActivity(true);
     try {
+    const chosenPlot = fieldPlotKey ? (await getTrialPlots(activeHarvestId, matchingTrial)).find((plot) => plotCellKey(plot) === fieldPlotKey) : undefined;
+    if (fieldPlotKey && !chosenPlot) throw new Error('A parcela selecionada mudou. Reabra o formulário e escolha a parcela novamente.');
     storedPhotoIds = await saveActivityPhotos(activityId, selectedPhotos);
     const photoFiles = selectedPhotos.map((file) => file.name);
     const next: Activity = {
@@ -504,7 +513,8 @@ export default function Home() {
       qualityScore: recordStream === 'field' ? quality.score : undefined,
       qualityClass: recordStream === 'field' ? quality.label : undefined,
       locationId,
-      scope,
+      scope: chosenPlot ? 'Ensaio específico' : scope,
+      capturedLocation,
       macroGroup,
       macroStage,
       checks: data.getAll('checks').map(String),
@@ -512,7 +522,8 @@ export default function Home() {
       photoIds: storedPhotoIds,
       alertCategory: alertCategory || undefined,
       qualityPenalty: penalty || undefined,
-      plotIds: String(data.get('adversePlotIds') || '').split(/[;,\s]+/).map((item) => item.trim()).filter(Boolean),
+      plotIds: chosenPlot ? [chosenPlot.plotId] : String(data.get('adversePlotIds') || '').split(/[;,\s]+/).map((item) => item.trim()).filter(Boolean),
+      plotKeys: chosenPlot ? [fieldPlotKey] : undefined,
       details: { categoria_area: areaCategory, estadio: String(data.get('visitStage') || data.get('stage') || ''), estadio_previsto: String(data.get('expectedStage') || ''), motivo_alteracao_estadio: String(data.get('stageReason') || ''), fluxo: recordStream, condicao_operacao: String(data.get('condition') || ''), enchimento_plantado: String(data.get('fillPlanted') || ''), data_prevista_enchimento: needsFill ? fillDate : '', produto: String(data.get('product') || ''), dose: String(data.get('dose') || ''), estabelecimento: String(establishment), uniformidade: String(uniformity), daninhas: String(weeds), ...diseaseDetails, controle_daninhas: String(data.get('weedControl') || ''), oidio: String(data.get('oidio') || ''), ferrugem: String(data.get('ferrugem') || ''), manchas: String(data.get('manchas') || ''), ocorrencia: String(data.get('adverseDescription') || ''), quantidade_afetada: String(adverseQuantity), ...Object.fromEntries([...data.entries()].filter(([key]) => key.startsWith('dynamic-')).map(([key, value]) => [key.slice(8), String(value)])) },
     };
     const updated = [next, ...activities];
@@ -678,6 +689,20 @@ export default function Home() {
     const mapTrials = current.trials.filter((trial) => trial.locationId === payload.location.id && trial.mapId === payload.mapId);
     const nextTrialKeys = new Set(payload.allocations.flatMap((allocation) => [allocation.name, `${allocation.id}-${payload.location.id}-${payload.mapId}`]));
     const preservedCount = mapTrials.filter((trial) => !nextTrialKeys.has(trial.name) && !nextTrialKeys.has(trial.id) && current.activities.some((activity) => activity.trial === trial.id)).length;
+    const plotByKey = new Map(payload.plots.map((plot) => [plotCellKey(plot), plot]));
+    const allocationById = new Map(payload.allocations.map((allocation) => [allocation.id, allocation]));
+    const existingTrialById = new Map(mapTrials.map((trial) => [trial.id, trial]));
+    for (const log of current.activities) {
+      const trial = existingTrialById.get(log.trial);
+      if (!trial || !log.plotKeys?.length) continue;
+      for (const key of log.plotKeys) {
+        const plot = plotByKey.get(key);
+        const allocation = plot && allocationById.get(plot.allocationId ?? plot.trialId);
+        if (!plot || !allocation || (allocation.name !== trial.name && allocation.id + '-' + trial.locationId + '-' + trial.mapId !== trial.id) || (log.plotIds?.length && !log.plotIds.includes(plot.plotId))) {
+          throw new Error('O croqui altera uma parcela com registro de campo. Preserve a posição, o PlotID e o vínculo com o ensaio.');
+        }
+      }
+    }
     const snapshot = buildFieldPlanning(payload, current, activityTemplates, { program: (programId === 'Brasil' ? 'U' : programId) as 'U' | 'K' | 'X', rha: rhaCode(payload.location.rha || payload.location.region), harvestName: activeHarvest?.name ?? '' });
     const nextHarvests = saveHarvestBundle(activeHarvestId, snapshot, harvests, payload.storageUpdates);
     setLocations(snapshot.locations); setTrials(snapshot.trials); setRegisteredTrials([]); setSchedule(snapshot.schedule); setActivities(snapshot.activities); setHarvests(nextHarvests); setLastUpdated(snapshot.updatedAt);
@@ -686,7 +711,8 @@ export default function Home() {
 
   function addManagedLocation(input: { code: string; name: string; city: string; uf: string; region: string; lat: number; lng: number }) {
     if (activeHarvest?.status === 'Encerrada') { setToast('Safra encerrada. Reabra-a para editar cadastros.'); return; }
-    const nextLocation: NetworkLocation = { id: input.code.trim().toUpperCase(), name: input.name.trim(), city: `${input.city.trim()} - ${input.uf.trim().toUpperCase()}`, program: (programId === 'Brasil' ? 'U' : programId) as 'U' | 'K' | 'X', region: rhaCode(input.region), rha: rhaCode(input.region), lat: input.lat || -29.63, lng: input.lng || -53.05, trials: 0, plots: 0, status: 'ok' };
+    const previousLocation = locations.find((item) => item.id === input.code.trim().toUpperCase());
+    const nextLocation: NetworkLocation = { ...previousLocation, id: input.code.trim().toUpperCase(), name: input.name.trim(), city: `${input.city.trim()} - ${input.uf.trim().toUpperCase()}`, program: previousLocation?.program ?? ((programId === 'Brasil' ? 'U' : programId) as 'U' | 'K' | 'X'), region: rhaCode(input.region), rha: rhaCode(input.region), lat: Number.isFinite(input.lat) ? input.lat : -29.63, lng: Number.isFinite(input.lng) ? input.lng : -53.05, trials: previousLocation?.trials ?? 0, plots: previousLocation?.plots ?? 0, status: previousLocation?.status ?? 'ok' };
     const nextLocations = [...locations.filter((item) => item.id !== nextLocation.id), nextLocation]; setLocations(nextLocations); localStorage.setItem('field-wheat-locations-clean-v1', JSON.stringify(nextLocations));
     const source = JSON.parse(localStorage.getItem('field-wheat-unified-source-v1') ?? '[]') as Record<string, unknown>[]; const nextSource = [...source.filter((row) => String(row.local_codigo) !== nextLocation.id || row.ensaio_codigo), { safra: activeHarvest?.name, programa: nextLocation.program, local_codigo: nextLocation.id, local_nome: nextLocation.name, municipio: input.city, uf: input.uf.toUpperCase(), latitude: nextLocation.lat, longitude: nextLocation.lng, rha_regiao: rhaLabel(nextLocation.rha), tipo_registro: 'Localidade' }]; localStorage.setItem('field-wheat-unified-source-v1', JSON.stringify(nextSource));
     const updatedAt = persistHarvestSnapshot({ locations: nextLocations, source: nextSource }); touchHarvest(updatedAt);  setToast(`${nextLocation.name} adicionada à ${activeHarvest?.name}.`); setTimeout(() => setToast(''), 3500);
@@ -899,14 +925,40 @@ export default function Home() {
           <ProgramLocations.Provider value={scopedLocations}><div key={programId} className={programId === 'Brasil' ? 'national-summary' : 'program-workspace'}>
           {screen === 'dashboard' && <><Dashboard trialList={scopedTrials} activities={scopedActivities} schedule={scopedSchedule} harvests={harvests} activeHarvestId={activeHarvestId} onHarvest={switchHarvest} onNavigate={go} onFilter={openFiltered} onTrial={(trial) => { setSelectedTrial(trial); go('detalhe'); }} /></>}
           {screen === 'mapa' && <MapScreen harvestId={activeHarvestId} trialList={scopedTrials} activities={scopedActivities} schedule={scopedSchedule} weatherConditions={weatherConditions.filter((item) => scopedLocationIds.has(item.locationId))} weatherChecking={weatherChecking} weatherCheckedAt={weatherCheckedAt} onRefreshWeather={refreshWeatherConditions} onLocation={(locationId) => openFiltered({ locationId })} />}
-          {screen === 'localgis' && <LocalGISWorkspace harvestId={activeHarvestId} harvestName={activeHarvest?.name ?? 'Safra ativa'} locations={scopedLocations} trials={scopedTrials} schedule={scopedSchedule} locked={activeHarvest?.status === 'Encerrada'} onExit={() => go('mapas')} onUpsertLocation={addManagedLocation} renderTrialManagement={(locationId, mapId, refreshCatalog, clearSelectedMap, onLocalDeleted) => <div className="local-gis-integrated-croqui"><CroquiCatalogPanel harvestId={activeHarvestId} harvestName={activeHarvest?.name ?? 'Safra ativa'} locked={activeHarvest?.status === 'Encerrada'} locationsList={scopedLocations.filter((location) => location.id === locationId)} trialList={scopedTrials.filter((trial) => trial.locationId === locationId)} schedule={scopedSchedule} activities={scopedActivities} activityTemplates={activityTemplates} onFinalize={(payload) => { finalizeLayoutPlanning(payload); refreshCatalog(); }} onDeleteTrial={deleteManagedTrial} onDeleteLocation={async (id) => { await deleteManagedLocation(id); await deleteLocalGIS(activeHarvestId, id); onLocalDeleted(); }} locationScopeId={locationId} initialMapId={mapId ?? undefined} onCloseMap={clearSelectedMap} /></div>} />}
+          {screen === 'localgis' && <LocalGISWorkspace
+            harvestId={activeHarvestId} harvestName={activeHarvest?.name ?? 'Safra ativa'}
+            locations={scopedLocations} trials={scopedTrials} schedule={scopedSchedule} activities={scopedActivities}
+            locked={activeHarvest?.status === 'Encerrada'} onExit={() => go('mapas')} onUpsertLocation={addManagedLocation}
+            onRouteStop={(id) => setRouteStops((previous) => {
+              const date = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+              const ids = previous.harvestId === activeHarvestId && previous.date === date ? previous.ids : [];
+              return { harvestId: activeHarvestId, date, ids: [...new Set([...ids, id])] };
+            })}
+            renderTrialManagement={(locationId, allocate, onLocalDeleted) => <div className="local-gis-integrated-croqui"><CroquiCatalogPanel
+              harvestId={activeHarvestId} harvestName={activeHarvest?.name ?? 'Safra ativa'} locked={activeHarvest?.status === 'Encerrada'}
+              locationsList={scopedLocations.filter((location) => location.id === locationId)} trialList={scopedTrials.filter((trial) => trial.locationId === locationId)}
+              schedule={scopedSchedule} activities={scopedActivities} activityTemplates={activityTemplates} onFinalize={finalizeLayoutPlanning}
+              onDeleteTrial={deleteManagedTrial} onDeleteLocation={async (id) => { await deleteManagedLocation(id); await deleteLocalGIS(activeHarvestId, id); onLocalDeleted(); }}
+              locationScopeId={locationId} onAllocate={allocate}
+            /></div>}
+            renderAllocation={(locationId, mapId, boundary, close, refresh) => {
+              const location = scopedLocations.find((item) => item.id === locationId);
+              if (!location) return <button type="button" onClick={close}>Voltar aos ensaios</button>;
+              return <FieldLayoutMap key={locationId + ':' + (mapId ?? 'novo')}
+                harvestId={activeHarvestId} location={location} trials={scopedTrials.filter((trial) => trial.locationId === locationId)}
+                initialMapId={mapId ?? undefined} createNewMap={!mapId} readOnly={activeHarvest?.status === 'Encerrada'}
+                embedded boundary={boundary} activityTemplates={activityTemplates} onClose={close}
+                onFinalize={(payload) => { finalizeLayoutPlanning(payload); void refresh(); }}
+              />;
+            }}
+          />}
           {screen === 'mapas' && <MapManagementWorkspace harvestId={activeHarvestId} harvestName={activeHarvest?.name ?? 'Safra ativa'} activityTemplates={activityTemplates} locations={scopedLocations} trials={scopedTrials} activities={scopedActivities} schedule={scopedSchedule} locked={activeHarvest?.status === 'Encerrada'} onTrial={(trial) => { setSelectedTrial(trial); go('detalhe'); }} onFinalize={finalizeLayoutPlanning} onManageCatalog={() => go('cadastros')} />}
           {screen === 'clima' && <WeatherScreen weatherConditions={weatherConditions.filter((item) => scopedLocationIds.has(item.locationId))} weatherChecking={weatherChecking} weatherCheckedAt={weatherCheckedAt} onRefresh={refreshWeatherConditions} />}
           {screen === 'ensaios' && <TrialsScreen trialList={scopedTrials} activities={scopedActivities} schedule={scopedSchedule} context={viewContext} onClearContext={() => setViewContext({})} onNew={() => go('cadastros')} onTrial={(trial) => { setSelectedTrial(trial); go('detalhe'); }} />}
           {screen === 'planejamento' && <><div className="mobile-only"><MobileAgenda schedule={scopedSchedule} trials={scopedTrials} locations={scopedLocations} onRecord={openPlannedActivity} /></div><div className="desktop-only"><PlanningScreen trialList={scopedTrials} schedule={scopedSchedule} weatherConditions={weatherConditions.filter((item) => scopedLocationIds.has(item.locationId))} onActivity={openPlannedActivity} onReprogram={reprogramTrial} /></div></>}
-          {screen === 'rotas' && <><PageHead eyebrow="Logística de campo" title="Rotas" copy="Organize os locais da semana ou monte uma visita avulsa." /><RoutePlanner locations={scopedLocations} trials={scopedTrials} schedule={scopedSchedule} weather={weatherConditions.filter((item) => scopedLocationIds.has(item.locationId))} /></>}
+          {screen === 'rotas' && <><PageHead eyebrow="Logística de campo" title="Rotas" copy="Organize os locais da semana ou monte uma visita avulsa." /><RoutePlanner dailyStops={routeStops.harvestId === activeHarvestId && routeStops.date === new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }) ? routeStops.ids : []} locations={scopedLocations} trials={scopedTrials} schedule={scopedSchedule} weather={weatherConditions.filter((item) => scopedLocationIds.has(item.locationId))} /></>}
           {screen === 'operacional' && <PhenologyActivityForm saving={savingActivity} mode="operational" dynamicFields={activityFields} trialList={scopedTrials} activities={scopedActivities} schedule={scopedSchedule} onSave={saveActivity} defaultTrial={selectedTrial.id} selectedPlan={selectedPlan} />}
-          {(screen === 'campo' || screen === 'atividade') && <PhenologyActivityForm saving={savingActivity} mode="field" dynamicFields={activityFields} trialList={scopedTrials} activities={scopedActivities} schedule={scopedSchedule} onSave={saveActivity} defaultTrial={selectedTrial.id} selectedPlan={selectedPlan} />}
+          {(screen === 'campo' || screen === 'atividade') && <PhenologyActivityForm harvestId={activeHarvestId} saving={savingActivity} mode="field" dynamicFields={activityFields} trialList={scopedTrials} activities={scopedActivities} schedule={scopedSchedule} onSave={saveActivity} defaultTrial={selectedTrial.id} selectedPlan={selectedPlan} />}
           {screen === 'historico' && <HistoryScreen activities={scopedActivities} onNew={() => go('campo')} />}
 
           {screen === 'cadastros' && <AdminRegistrationScreen registeredTrials={registeredTrials} trialList={scopedTrials} activities={scopedActivities} schedule={scopedSchedule} harvests={harvests} activeHarvestId={activeHarvestId} lastUpdated={lastUpdated} dynamicFields={activityFields} onDynamicFields={updateActivityFields} activityTemplates={activityTemplates} onActivityTemplates={updateActivityTemplates} onSave={saveFieldTrial} onImportDataset={importOperationalDataset} onImportUnified={importUnifiedPlanning} onCreatePlanning={createPlanningFromWizard} onAddLocation={addManagedLocation} onAddTrials={addManagedTrials} onCreateHarvest={createHarvest} onHarvestStatus={setHarvestStatus} onHarvest={switchHarvest} onFinalizeLayout={finalizeLayoutPlanning} onDeleteTrial={deleteManagedTrial} onDeleteLocation={deleteManagedLocation} onReportImplementation={reportImplementationIssue} onOpenLocalGIS={() => go('localgis')} />}
@@ -1146,7 +1198,7 @@ function activityStreamFor(plan?: PlannedActivity | null): ActivityStream {
   return /seme|plantio|fungic|herbic|pulver|adub|fertiliz|colhe|irrig|aplica/.test(value) ? 'operational' : 'field';
 }
 
-function PhenologyActivityForm({ trialList, activities, schedule, onSave, defaultTrial, selectedPlan, mode, dynamicFields, saving = false }: { trialList: Trial[]; activities: Activity[]; schedule: PlannedActivity[]; onSave: (event: FormEvent<HTMLFormElement>) => void; defaultTrial: string; selectedPlan: PlannedActivity | null; mode: ActivityStream; dynamicFields: DynamicField[]; saving?: boolean }) {
+function PhenologyActivityForm({ harvestId, trialList, activities, schedule, onSave, defaultTrial, selectedPlan, mode, dynamicFields, saving = false }: { harvestId?: string; trialList: Trial[]; activities: Activity[]; schedule: PlannedActivity[]; onSave: (event: FormEvent<HTMLFormElement>) => void; defaultTrial: string; selectedPlan: PlannedActivity | null; mode: ActivityStream; dynamicFields: DynamicField[]; saving?: boolean }) {
   const locations = useContext(ProgramLocations) ?? baseLocations;
   const defaultLocation = selectedPlan?.locationId ?? trialList.find((trial) => trial.id === (selectedPlan?.trialId ?? defaultTrial))?.locationId ?? locations[0]?.id ?? '';
   const [locationId, setLocationId] = useState(defaultLocation);
@@ -1165,6 +1217,21 @@ function PhenologyActivityForm({ trialList, activities, schedule, onSave, defaul
   const localTrials = trialList.filter((trial) => trial.locationId === locationId);
   const availablePlans = schedule.filter((item) => item.status !== 'Concluído' && activityStreamFor(item) === mode && (item.locationId === locationId || localTrials.some((trial) => trial.id === item.trialId))).sort((a,b) => a.start.localeCompare(b.start));
   const activePlan = schedule.find((item) => item.id === activePlanId) ?? null;
+  const [capturePosition, setCapturePosition] = useState<{ lat: number; lng: number } | null>(null);
+  const [captureMessage, setCaptureMessage] = useState('');
+  const [fieldTrialChoice, setFieldTrialChoice] = useState('');
+  const [fieldPlots, setFieldPlots] = useState<{ trialId: string; plots: LayoutSnapshot['plots']; error?: boolean }>({ trialId: '', plots: null });
+  const fieldTrial = localTrials.find((trial) => trial.id === (activePlan?.trialId ?? fieldTrialChoice));
+  useEffect(() => {
+    if (mode !== 'field' || !harvestId || !fieldTrial?.mapId) return;
+    let active = true;
+    void getTrialPlots(harvestId, fieldTrial).then(
+      (plots) => { if (active) setFieldPlots({ trialId: fieldTrial.id, plots }); },
+      () => { if (active) setFieldPlots({ trialId: fieldTrial.id, plots: null, error: true }); },
+    );
+    return () => { active = false; };
+  }, [mode, harvestId, fieldTrial]);
+
   const activeAreaCategory = activePlan?.areaCategory ?? localTrials[0]?.areaCategory ?? localTrials[0]?.type ?? 'Ensaios';
   const categoryTrials = localTrials.filter((trial) => (trial.areaCategory ?? trial.type) === activeAreaCategory);
   const installedGroups = [...new Set(categoryTrials.map(macroGroupFor))];
@@ -1210,6 +1277,27 @@ function PhenologyActivityForm({ trialList, activities, schedule, onSave, defaul
 
   return <><PageHead eyebrow={mode === 'operational' ? 'Execução · Manejo e implantação' : 'Inspeção · Acompanhamento de campo'} title={mode === 'operational' ? 'Registro operacional' : 'Registro de campo'} copy={mode === 'operational' ? 'Registre semeadura, aplicações, adubação e demais operações previstas.' : 'Registre inspeções, etiquetagem, roçagem e avaliações da cultura.'} />
     <form className="activity-layout phenology-activity" onSubmit={onSave}>
+      {mode === 'field' && <section className="card" style={{ padding: 16 }}>
+        <label>Ensaio para coleta<select name="fieldTrialId" value={fieldTrial?.id ?? ''} disabled={Boolean(activePlan)} onChange={(event) => setFieldTrialChoice(event.target.value)}>
+          <option value="">Selecione um ensaio</option>
+          {localTrials.map((trial) => <option key={trial.id} value={trial.id}>{trial.name}</option>)}
+        </select></label>
+        {fieldTrial?.mapId && <label>Parcela<select name="fieldPlotKey" key={fieldTrial.id} defaultValue="" disabled={fieldPlots.trialId !== fieldTrial.id || fieldPlots.error}>
+          <option value="">{fieldPlots.trialId !== fieldTrial.id ? 'Carregando parcelas…' : fieldPlots.error ? 'Não foi possível carregar as parcelas' : 'Registro geral do ensaio'}</option>
+          {fieldPlots.trialId === fieldTrial.id && fieldPlots.plots?.map((plot) => <option key={plotCellKey(plot)} value={plotCellKey(plot)}>{plot.plotId} · L{plot.row} C{plot.col}</option>)}
+        </select></label>}
+        <button type="button" className="secondary-button" onClick={() => {
+          if (!navigator.geolocation) { setCaptureMessage('GPS indisponível neste aparelho.'); return; }
+          setCaptureMessage('Obtendo posição…');
+          navigator.geolocation.getCurrentPosition(
+            ({ coords }) => { setCapturePosition({ lat: coords.latitude, lng: coords.longitude }); setCaptureMessage('Posição vinculada ao registro e às suas fotos.'); },
+            () => setCaptureMessage('Não foi possível obter a posição. Confira a permissão de localização.'),
+            { enableHighAccuracy: true, timeout: 10000 },
+          );
+        }}>Vincular posição GPS</button>
+        {capturePosition && <><input type="hidden" name="captureLatitude" value={capturePosition.lat} /><input type="hidden" name="captureLongitude" value={capturePosition.lng} /></>}
+        {captureMessage && <p role="status">{captureMessage}</p>}
+      </section>}
       {activePlan && <section className="activity-context"><div><span>VISITA PREVISTA NO PLANEJAMENTO</span><b>{activePlan.activity}</b><small>{activePlan.trialId} · {formatDate(activePlan.start)} · versão {activePlan.version}</small></div><Status kind={activePlan.start < todayIso() ? 'attention' : 'ok'}>{activePlan.start < todayIso() ? 'Em atraso' : 'No prazo'}</Status></section>}
       <input type="hidden" name="plannedId" value={activePlan?.id ?? ''} /><input type="hidden" name="recordStream" value={mode} /><input type="hidden" name="baseScope" value="Categoria da área" /><input type="hidden" name="areaCategory" value={activeAreaCategory} /><input type="hidden" name="baseMacroGroup" value={installedGroups[0] ?? groupFromCategory(activeAreaCategory)} /><input type="hidden" name="macroStage" value={macroStage} /><input type="hidden" name="visitStage" value={visitStage} /><input type="hidden" name="expectedStage" value={expectedStage} /><input type="hidden" name="groupAssessments" value={assessments} /><input type="hidden" name="calculatedQualityScore" value={combined.score} />
 
@@ -1382,7 +1470,7 @@ function UnifiedManagementPanel({ importing, result, lastUpdated, locked, schedu
   return <section className="admin-data-grid"><article className="card admin-upload-card"><span className="eyebrow">BASE GERADA PELOS CROQUIS</span><h2>Gestão operacional da safra</h2><p>Localidades, ensaios, parcelas e calendário são criados ao finalizar o posicionamento de cada croqui no Mapa da rede.</p><div className="sync-status"><span>Última atualização</span><b>{lastUpdated}</b><small>{scheduleCount} atividades atualmente programadas.</small></div><button className="primary-button wide" type="button" disabled={!scheduleCount} onClick={onExport}>Baixar base de gestão em Excel</button><details className="legacy-import"><summary>Importar uma base anterior</summary><p>Use somente para recuperar um planejamento legado. Novas áreas devem ser cadastradas pelo croqui.</p><label className="spreadsheet-drop"><input type="file" accept=".xlsx,.xls,.csv" onChange={(event) => onFile(event.target.files?.[0])} /><span>▦</span><b>{importing ? 'Lendo e validando…' : 'Selecionar base anterior'}</b><small>.xlsx, .xls ou .csv</small></label>{result && !result.errors.length && <button className="secondary-button wide" type="button" disabled={locked} onClick={() => onLoad(result.rows)}>Recuperar base anterior</button>}</details></article><article className="card import-validation"><div className="card-head"><div><h2>Fluxo atual</h2><p>O croqui é a origem das informações operacionais.</p></div></div><div className="rule-flow"><span><b>Croqui</b><small>área e parcelas</small></span><i>→</i><span><b>Ensaios</b><small>limites e localização</small></span><i>→</i><span><b>Calendário</b><small>atividades fenológicas</small></span></div>{!result ? <div className="empty-admin"><span>✓</span><p>Para cadastrar uma nova área, abra Mapa da rede e selecione Nova área por croqui.</p></div> : <div className={result.errors.length ? 'import-state error' : 'import-state success'}><b>{result.errors.length ? 'Base anterior com pendências' : 'Base anterior pronta para recuperação'}</b><small>{result.name} · {result.rows.length} linhas</small>{result.errors.map((error) => <em key={error}>{error}</em>)}</div>}</article></section>;
 }
 
-function CroquiCatalogPanel({ harvestId, harvestName, locked, locationsList, trialList, schedule, activities, activityTemplates, onFinalize, onDeleteTrial, onDeleteLocation, locationScopeId, initialMapId, onCloseMap }: { harvestId: string; harvestName: string; locked: boolean; locationsList: NetworkLocation[]; trialList: Trial[]; schedule: PlannedActivity[]; activities: Activity[]; activityTemplates: ActivityTemplate[]; onFinalize: (payload: LayoutFinalization) => void; onDeleteTrial: (id: string) => void; onDeleteLocation: (id: string) => void; locationScopeId?: string; initialMapId?: string; onCloseMap?: () => void }) {
+function CroquiCatalogPanel({ harvestId, harvestName, locked, locationsList, trialList, schedule, activities, activityTemplates, onFinalize, onDeleteTrial, onDeleteLocation, locationScopeId, initialMapId, onCloseMap, onAllocate }: { harvestId: string; harvestName: string; locked: boolean; locationsList: NetworkLocation[]; trialList: Trial[]; schedule: PlannedActivity[]; activities: Activity[]; activityTemplates: ActivityTemplate[]; onFinalize: (payload: LayoutFinalization) => void; onDeleteTrial: (id: string) => void; onDeleteLocation: (id: string) => void; locationScopeId?: string; initialMapId?: string; onCloseMap?: () => void; onAllocate?: (mapId: string | null) => void }) {
   const [newAreaOpen, setNewAreaOpen] = useState(false);
   const [layoutOpen, setLayoutOpen] = useState(false);
   const [draftLocation, setDraftLocation] = useState<NetworkLocation | null>(null);
@@ -1422,6 +1510,7 @@ function CroquiCatalogPanel({ harvestId, harvestName, locked, locationsList, tri
     setDraftLocation(draft); setSelectedLocationId(code); setSelectedMapId(null); setCreateNewMap(true); setNewAreaOpen(false); setLayoutOpen(true);
   }
   function openLayout(location: NetworkLocation, mapId: string | null = null, create = false) {
+    if (onAllocate) { onAllocate(mapId); return; }
     setDraftLocation(null); setSelectedLocationId(location.id); setSelectedMapId(mapId); setCreateNewMap(create); setLayoutOpen(true);
   }
   async function exportMapFolder(location: NetworkLocation, snapshot: LayoutSnapshot) {
@@ -1511,7 +1600,7 @@ function CroquiCatalogPanel({ harvestId, harvestName, locked, locationsList, tri
           <h2>{current?.name ?? locationScopeId}</h2>
           <p>{current?.city ? `${current.id} · ${current.city}` : current?.id}</p>
         </div>
-        <button className="primary-button" disabled={locked || !current} onClick={() => current && openLayout(current, null, true)}>＋ Novo croqui</button>
+        <button className="primary-button" disabled={locked || !current} onClick={() => current && openLayout(current, null, true)}>Carregar mapa (.xlsx)</button>
       </header>
       {locked && <small className="locked-copy">A safra está encerrada. Reabra-a para alterar cadastros.</small>}
       {folderExportMessage && <p className="folder-export-message" role="status">{folderExportMessage}</p>}
