@@ -5,7 +5,7 @@ import { spreadsheetText } from './plantingImport';
 const token = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const isSchedule = (sheet: Worksheet) => /^(cronograma|conducao|agenda|schedule|03planejamentomanejosvisitas)/.test(token(sheet.name));
 
-export function readExperimentalWorkbook(workbook: Workbook, selection?: { mapId: string; locationId: string; harvestId: string }) {
+export function readExperimentalWorkbook(workbook: Workbook, selection?: { mapId: string; locationId: string; harvestId: string; hasSavedMap?: boolean }) {
   const plots: LayoutPlot[] = [];
   const groups = new Map<string, TrialAllocation>();
   const cells = new Set<string>();
@@ -28,6 +28,7 @@ export function readExperimentalWorkbook(workbook: Workbook, selection?: { mapId
     const ids = new Set<string>();
     if (mapColumn) master.eachRow((row, index) => { if (index > 1) { const id = spreadsheetText(row.getCell(mapColumn!)); if (id) ids.add(id); } });
     if (selection && ids.has(selection.mapId)) sourceMapId = selection.mapId;
+    else if (ids.size && selection?.hasSavedMap) throw new Error('Este XLSX mestre não contém dados do croqui aberto.');
     else if (ids.size === 1) sourceMapId = [...ids][0];
     else if (ids.size > 1) throw new Error('Abra o croqui correspondente antes de importar o XLSX mestre com vários mapas.');
   }

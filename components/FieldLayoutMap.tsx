@@ -313,7 +313,7 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
       const { Workbook } = await import('exceljs');
       const workbook = new Workbook(); await workbook.xlsx.load(await file.arrayBuffer());
       if (request !== importRequest.current || mapId !== activeMapRef.current) return;
-      const { plots: tabularPlots, allocations: importedAllocations, workbookTasks: tasks, dimensions, gridSheets: sheets } = readExperimentalWorkbook(workbook, { mapId, locationId: location.id, harvestId });
+      const { plots: tabularPlots, allocations: importedAllocations, workbookTasks: tasks, dimensions, gridSheets: sheets } = readExperimentalWorkbook(workbook, { mapId, locationId: location.id, harvestId, hasSavedMap: savedLayouts.some((item) => item.metadata?.mapId === mapId) });
       if (tabularPlots.length) {
         workbookRef.current = null; setSheetNames([]); setSheetName('');
         const priorCells = new Map(plots.map((plot) => [plotCellKey(plot), plot.plotId]));
