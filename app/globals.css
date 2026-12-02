@@ -956,6 +956,14 @@ button,input,select,textarea { font-family:Calibri,"Segoe UI",Arial,sans-serif; 
 .local-gis-browser-head b { font-size:14px; }
 .local-gis-browser-head button { border:0; border-radius:8px; padding:7px 10px; background:#24583c; color:#fff; }
 .local-gis-local-list { display:grid; gap:7px; padding-top:10px; }
+.local-gis-location-tree { display:grid; gap:5px; padding-bottom:7px; border-bottom:1px solid #e8ece5; }
+.local-gis-tree-location,.local-gis-tree-map,.local-gis-tree-trial { display:grid; gap:3px; width:100%; min-width:0; padding:8px; border:1px solid transparent; border-radius:8px; text-align:left; color:#20392b; background:#f5f8f4; }
+.local-gis-tree-location.active,.local-gis-tree-map.active { border-color:#6b9b78; background:#eaf3e9; }
+.local-gis-tree-map { margin-left:8px; width:calc(100% - 8px); background:#f7f8f3; }
+.local-gis-tree-map b,.local-gis-tree-trial { font-size:11px; font-weight:650; }
+.local-gis-tree-trial { margin-left:16px; width:calc(100% - 16px); border-color:#e5eae3; background:#fff; font-size:10px; }
+.local-gis-tree-location small,.local-gis-tree-map small,.local-gis-tree-trial small { color:#718075; font-size:9px; line-height:1.35; }
+.local-gis-tree-empty { margin-left:8px; color:#8a958b; font-size:10px; }
 .local-gis-local-list>button { display:grid; gap:3px; width:100%; padding:9px; text-align:left; border:1px solid transparent; border-radius:9px; background:#f5f8f4; color:#20392b; }
 .local-gis-local-list>button.active { border-color:#6b9b78; background:#eaf3e9; }
 .local-gis-local-list small { color:#718075; font-size:12px; }
