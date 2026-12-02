@@ -58,3 +58,20 @@ export async function getLocalGISAttachment(id: string) {
   try { return await requestValue(db.transaction(FILES, 'readonly').objectStore(FILES).get(id)) as {blob:Blob;name:string;type:string}|undefined; }
   finally { db.close(); }
 }
+
+export async function deleteLocalGIS(harvestId: string, code: string) {
+  const db = await openDb();
+  try {
+    const [records, files] = await Promise.all([
+      requestValue(db.transaction(RECORDS, 'readonly').objectStore(RECORDS).getAll()) as Promise<Array<{ id: string; harvestId: string; code: string }>>,
+      requestValue(db.transaction(FILES, 'readonly').objectStore(FILES).getAll()) as Promise<Array<{ id: string; localId: string }>>,
+    ]);
+    const ids = new Set(records.filter((record) => record.harvestId === harvestId && record.code === code).map((record) => record.id));
+    const fileIds = files.filter((file) => ids.has(file.localId)).map((file) => file.id);
+    const tx = db.transaction([RECORDS, FILES], 'readwrite');
+    const recordStore = tx.objectStore(RECORDS), fileStore = tx.objectStore(FILES);
+    ids.forEach((id) => recordStore.delete(id));
+    fileIds.forEach((id) => fileStore.delete(id));
+    await new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); });
+  } finally { db.close(); }
+}
