@@ -35,6 +35,7 @@ import {
 const NetworkMap = dynamic(() => import('../components/NetworkMap'), { ssr: false });
 const FieldLayoutMap = dynamic(() => import('../components/FieldLayoutMap'), { ssr: false });
 const MapManagementWorkspace = dynamic(() => import('../components/MapManagementWorkspace'), { ssr: false, loading: () => <div className="map-workspace-loading">Carregando navegação de locais…</div> });
+const LocalGISWorkspace = dynamic(() => import('../components/LocalGISWorkspace'), { ssr: false, loading: () => <div className="map-workspace-loading">Carregando ambiente GIS…</div> });
 
 
 const defaultActivityTemplates: ActivityTemplate[] = [
@@ -67,10 +68,10 @@ const initialActivities: Activity[] = baseActivities.map((activity) => ({ ...act
 const blankTrial: Trial = { id: '', name: '', type: '', year: 2026, cycle: 'Safra 2026', locationId: '', plots: 0, sowing: sourceSummary.importedAt, harvest: sourceSummary.importedAt, owner: '', rawStatus: 'Planejado', priority: 'Normal', notes: '', place: '', city: '', status: 'Planejado', progress: 0, next: '', nextDate: sourceSummary.importedAt, date: '' };
 const currentUser = importedUsers[0];
 const roleScreens: Record<AppRole, Screen[]> = {
-  Administrador: ['dashboard','mapa','rotas','clima','ensaios','planejamento','operacional','campo','atividade','historico','usuarios','cadastros','mapas','detalhe'],
-  Gestor: ['dashboard','mapa','rotas','clima','ensaios','planejamento','operacional','campo','atividade','historico','cadastros','mapas','detalhe'],
-  RA: ['dashboard','mapa','rotas','clima','ensaios','planejamento','operacional','campo','atividade','historico','cadastros','mapas','detalhe'],
-  'Técnico responsável': ['dashboard','mapa','rotas','clima','ensaios','planejamento','operacional','campo','atividade','historico','detalhe'],
+  Administrador: ['dashboard','mapa','rotas','clima','ensaios','planejamento','operacional','campo','atividade','historico','usuarios','cadastros','mapas','localgis','detalhe'],
+  Gestor: ['dashboard','mapa','rotas','clima','ensaios','planejamento','operacional','campo','atividade','historico','cadastros','mapas','localgis','detalhe'],
+  RA: ['dashboard','mapa','rotas','clima','ensaios','planejamento','operacional','campo','atividade','historico','cadastros','mapas','localgis','detalhe'],
+  'Técnico responsável': ['dashboard','mapa','rotas','clima','ensaios','planejamento','operacional','campo','atividade','historico','localgis','detalhe'],
 };
 function dateParts(iso: string) {
   const date = new Date(`${iso}T12:00:00`);
@@ -170,6 +171,7 @@ const navItems: { screen: Screen; icon: string; label: string }[] = [
   { screen: 'dashboard', icon: '⌂', label: 'Visão geral' },
   { screen: 'mapa', icon: '🗺', label: 'Mapa da rede' },
   { screen: 'mapas', icon: '▤', label: 'Locais e croquis' },
+  { screen: 'localgis', icon: '⌖', label: 'Cadastro e gestão GIS' },
   { screen: 'clima', icon: '☁', label: 'Condições climáticas' },
   { screen: 'ensaios', icon: '🌱', label: 'Ensaios' },
   { screen: 'planejamento', icon: '▦', label: 'Planejamento' },
@@ -868,7 +870,7 @@ export default function Home() {
       <aside className={menuOpen ? 'sidebar nav-rail open' : 'sidebar nav-rail'} aria-label="Menu principal">
         <Brand light compact />
         <nav aria-label="Navegação principal">
-          {navItems.filter((item) => roleScreens[currentRole].includes(item.screen) && (programId !== 'Brasil' || ['dashboard','usuarios'].includes(item.screen))).map((item) => <button data-route={item.screen} aria-current={screen === item.screen ? 'page' : undefined} title={item.label} key={item.screen} className={screen === item.screen ? 'active' : ''} onClick={() => go(item.screen)}><span className="nav-icon"><NavIcon screen={item.screen} /></span><span className="nav-label">{item.label}</span></button>)}
+          {navItems.filter((item) => roleScreens[currentRole].includes(item.screen) && (programId !== 'Brasil' || ['dashboard','usuarios','localgis'].includes(item.screen))).map((item) => <button data-route={item.screen} aria-current={screen === item.screen ? 'page' : undefined} title={item.label} key={item.screen} className={screen === item.screen ? 'active' : ''} onClick={() => go(item.screen)}><span className="nav-icon"><NavIcon screen={item.screen} /></span><span className="nav-label">{item.label}</span></button>)}
         </nav>
         <div className="sidebar-help"><span>?</span><div><b>Precisa de ajuda?</b><small>Suporte da plataforma</small></div></div>
       </aside>
@@ -896,6 +898,7 @@ export default function Home() {
           <ProgramLocations.Provider value={scopedLocations}><div key={programId} className={programId === 'Brasil' ? 'national-summary' : 'program-workspace'}>
           {screen === 'dashboard' && <><Dashboard trialList={scopedTrials} activities={scopedActivities} schedule={scopedSchedule} harvests={harvests} activeHarvestId={activeHarvestId} onHarvest={switchHarvest} onNavigate={go} onFilter={openFiltered} onTrial={(trial) => { setSelectedTrial(trial); go('detalhe'); }} /></>}
           {screen === 'mapa' && <MapScreen harvestId={activeHarvestId} trialList={scopedTrials} activities={scopedActivities} schedule={scopedSchedule} weatherConditions={weatherConditions.filter((item) => scopedLocationIds.has(item.locationId))} weatherChecking={weatherChecking} weatherCheckedAt={weatherCheckedAt} onRefreshWeather={refreshWeatherConditions} onLocation={(locationId) => openFiltered({ locationId })} />}
+          {screen === 'localgis' && <LocalGISWorkspace harvestId={activeHarvestId} harvestName={activeHarvest?.name ?? 'Safra ativa'} locations={scopedLocations} locked={activeHarvest?.status === 'Encerrada'} onExit={() => go('mapas')} onUpsertLocation={addManagedLocation} />}
           {screen === 'mapas' && <MapManagementWorkspace harvestId={activeHarvestId} harvestName={activeHarvest?.name ?? 'Safra ativa'} activityTemplates={activityTemplates} locations={scopedLocations} trials={scopedTrials} activities={scopedActivities} schedule={scopedSchedule} locked={activeHarvest?.status === 'Encerrada'} onTrial={(trial) => { setSelectedTrial(trial); go('detalhe'); }} onFinalize={finalizeLayoutPlanning} onManageCatalog={() => go('cadastros')} />}
           {screen === 'clima' && <WeatherScreen weatherConditions={weatherConditions.filter((item) => scopedLocationIds.has(item.locationId))} weatherChecking={weatherChecking} weatherCheckedAt={weatherCheckedAt} onRefresh={refreshWeatherConditions} />}
           {screen === 'ensaios' && <TrialsScreen trialList={scopedTrials} activities={scopedActivities} schedule={scopedSchedule} context={viewContext} onClearContext={() => setViewContext({})} onNew={() => go('cadastros')} onTrial={(trial) => { setSelectedTrial(trial); go('detalhe'); }} />}
@@ -927,6 +930,7 @@ function NavIcon({ screen }: { screen: Screen }) {
     dashboard: <><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10M9 20v-6h6v6"/></>,
     mapa: <><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3Z"/><path d="M9 3v15M15 6v15"/></>,
     mapas: <><path d="M4 4.5h16v15H4z"/><path d="M8 8h8M8 12h8M8 16h5"/><path d="m3 7-1 1v12h16l2-1"/></>,
+    localgis: <><path d="M12 21s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12Z"/><circle cx="12" cy="9" r="2.3"/><path d="M3 21h18"/></>,
     clima: <><path d="M17.5 19H7a5 5 0 1 1 1.2-9.85A6.5 6.5 0 0 1 20.4 11 4 4 0 0 1 17.5 19Z"/><path d="M8 22h8M10 16h4"/></>,
     ensaios: <><path d="M12 21V10"/><path d="M12 14c-4 0-7-2.4-7-6 4 0 7 2.4 7 6ZM12 10c4 0 7-2.4 7-6-4 0-7 2.4-7 6Z"/></>,
     planejamento: <><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/></>,
