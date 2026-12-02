@@ -60,6 +60,27 @@ export function geometryBounds(geometry: LocalGeometry | null): [[number, number
   const lngs = points.map(([lng]) => lng), lats = points.map(([, lat]) => lat);
   return [[Math.min(...lats), Math.min(...lngs)], [Math.max(...lats), Math.max(...lngs)]];
 }
+export function lonLatToUtm(longitude: number, latitude: number): { easting: number; northing: number; zone: number; hemisphere: 'N' | 'S' } {
+  const a = 6378137, eccSq = 0.00669438, k0 = 0.9996;
+  const eccPrimeSq = eccSq / (1 - eccSq);
+  const lat = latitude * Math.PI / 180, lon = longitude * Math.PI / 180;
+  const zone = Math.max(1, Math.min(60, Math.floor((longitude + 180) / 6) + 1));
+  const lonOrigin = ((zone - 1) * 6 - 180 + 3) * Math.PI / 180;
+  const sinLat = Math.sin(lat), cosLat = Math.cos(lat), tanLat = Math.tan(lat);
+  const n = a / Math.sqrt(1 - eccSq * sinLat * sinLat);
+  const t = tanLat * tanLat, c = eccPrimeSq * cosLat * cosLat, aa = cosLat * (lon - lonOrigin);
+  const e2 = eccSq * eccSq, e3 = e2 * eccSq;
+  const m = a * ((1 - eccSq / 4 - 3 * e2 / 64 - 5 * e3 / 256) * lat
+    - (3 * eccSq / 8 + 3 * e2 / 32 + 45 * e3 / 1024) * Math.sin(2 * lat)
+    + (15 * e2 / 256 + 45 * e3 / 1024) * Math.sin(4 * lat)
+    - (35 * e3 / 3072) * Math.sin(6 * lat));
+  const easting = 500000 + k0 * n * (aa + (1 - t + c) * aa ** 3 / 6 + (5 - 18 * t + t * t + 72 * c - 58 * eccPrimeSq) * aa ** 5 / 120);
+  let northing = k0 * (m + n * tanLat * (aa * aa / 2 + (5 - t + 9 * c + 4 * c * c) * aa ** 4 / 24 + (61 - 58 * t + t * t + 600 * c - 330 * eccPrimeSq) * aa ** 6 / 720));
+  const hemisphere = latitude >= 0 ? 'N' : 'S';
+  if (hemisphere === 'S') northing += 10000000;
+  return { easting, northing, zone, hemisphere };
+}
+
 export function utmToLonLat(easting: number, northing: number, zone: number, hemisphere: 'N' | 'S'): Position {
   if (zone < 1 || zone > 60) throw new Error('O fuso UTM deve estar entre 1 e 60.');
   const a = 6378137, eccSq = 0.00669438, k0 = 0.9996;
