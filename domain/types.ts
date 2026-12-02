@@ -31,7 +31,7 @@ export type MacroStage = 'Semeadura' | 'Condução' | 'Colheita';
 
 export type PhenologyVisit = 'Semeadura' | 'Perfilhamento' | 'Alongamento' | 'Emborrachamento' | 'Espigamento' | 'Enchimento de grão' | 'Maturidade';
 
-export type Activity = { id: number; date: string; trial: string; type: string; owner: string; notes: string; stream?: ActivityStream; plannedId?: string; qualityScore?: number; qualityClass?: string; locationId?: string; scope?: string; macroGroup?: MacroGroup; macroStage?: MacroStage; checks?: string[]; photos?: string[]; photoIds?: string[]; details?: Record<string, string>; alertCategory?: string; qualityPenalty?: number; plotIds?: string[]; plotKeys?: string[] };
+export type Activity = { id: number; date: string; trial: string; type: string; owner: string; notes: string; stream?: ActivityStream; plannedId?: string; qualityScore?: number; qualityClass?: string; locationId?: string; scope?: string; macroGroup?: MacroGroup; macroStage?: MacroStage; checks?: string[]; photos?: string[]; photoIds?: string[]; details?: Record<string, string>; alertCategory?: string; qualityPenalty?: number; plotIds?: string[]; plotKeys?: string[]; capturedLocation?: { lat: number; lng: number } };
 
 export type PlannedActivity = { id: string; trialId: string; locationId?: string; areaCategory?: string; activityTemplateId?: string; destination?: { lat: number; lng: number }; activity: string; category: string; start: string; end: string; owner: string; priority: string; status: string; notes: string; originalStart: string; originalEnd: string; version: number };
 

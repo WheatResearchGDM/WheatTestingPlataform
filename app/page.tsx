@@ -482,6 +482,10 @@ export default function Home() {
     const selectedTrialId = String(data.get('fieldTrialId') || data.get('adverseTrial') || '');
     const matchingTrial = allTrials.find((trial) => trial.id === selectedTrialId && trial.locationId === locationId) ?? allTrials.find((trial) => trial.id === activePlan?.trialId) ?? allTrials.find((trial) => trial.locationId === locationId && (trial.areaCategory === areaCategory || macroGroupFor(trial) === macroGroup)) ?? selectedTrial;
     const fieldPlotKey = String(data.get('fieldPlotKey') || '');
+    const latitude = data.get('captureLatitude');
+    const longitude = data.get('captureLongitude');
+    const lat = Number(latitude), lng = Number(longitude);
+    const capturedLocation = latitude && longitude && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : undefined;
     const fillDate = String(data.get('fillPlannedDate') || '');
     const needsFill = data.get('fillPlanted') === 'Não';
     if (needsFill && (!/^\d{4}-\d{2}-\d{2}$/.test(fillDate) || fillDate < String(data.get('date')))) { setToast('Informe a data prevista do plantio do enchimento, igual ou posterior à data do registro.'); return; }
@@ -509,7 +513,8 @@ export default function Home() {
       qualityScore: recordStream === 'field' ? quality.score : undefined,
       qualityClass: recordStream === 'field' ? quality.label : undefined,
       locationId,
-      scope,
+      scope: chosenPlot ? 'Ensaio específico' : scope,
+      capturedLocation,
       macroGroup,
       macroStage,
       checks: data.getAll('checks').map(String),
@@ -1212,6 +1217,8 @@ function PhenologyActivityForm({ harvestId, trialList, activities, schedule, onS
   const localTrials = trialList.filter((trial) => trial.locationId === locationId);
   const availablePlans = schedule.filter((item) => item.status !== 'Concluído' && activityStreamFor(item) === mode && (item.locationId === locationId || localTrials.some((trial) => trial.id === item.trialId))).sort((a,b) => a.start.localeCompare(b.start));
   const activePlan = schedule.find((item) => item.id === activePlanId) ?? null;
+  const [capturePosition, setCapturePosition] = useState<{ lat: number; lng: number } | null>(null);
+  const [captureMessage, setCaptureMessage] = useState('');
   const [fieldTrialChoice, setFieldTrialChoice] = useState('');
   const [fieldPlots, setFieldPlots] = useState<{ trialId: string; plots: LayoutSnapshot['plots']; error?: boolean }>({ trialId: '', plots: null });
   const fieldTrial = localTrials.find((trial) => trial.id === (activePlan?.trialId ?? fieldTrialChoice));
@@ -1279,6 +1286,17 @@ function PhenologyActivityForm({ harvestId, trialList, activities, schedule, onS
           <option value="">{fieldPlots.trialId !== fieldTrial.id ? 'Carregando parcelas…' : fieldPlots.error ? 'Não foi possível carregar as parcelas' : 'Registro geral do ensaio'}</option>
           {fieldPlots.trialId === fieldTrial.id && fieldPlots.plots?.map((plot) => <option key={plotCellKey(plot)} value={plotCellKey(plot)}>{plot.plotId} · L{plot.row} C{plot.col}</option>)}
         </select></label>}
+        <button type="button" className="secondary-button" onClick={() => {
+          if (!navigator.geolocation) { setCaptureMessage('GPS indisponível neste aparelho.'); return; }
+          setCaptureMessage('Obtendo posição…');
+          navigator.geolocation.getCurrentPosition(
+            ({ coords }) => { setCapturePosition({ lat: coords.latitude, lng: coords.longitude }); setCaptureMessage('Posição vinculada ao registro e às suas fotos.'); },
+            () => setCaptureMessage('Não foi possível obter a posição. Confira a permissão de localização.'),
+            { enableHighAccuracy: true, timeout: 10000 },
+          );
+        }}>Vincular posição GPS</button>
+        {capturePosition && <><input type="hidden" name="captureLatitude" value={capturePosition.lat} /><input type="hidden" name="captureLongitude" value={capturePosition.lng} /></>}
+        {captureMessage && <p role="status">{captureMessage}</p>}
       </section>}
       {activePlan && <section className="activity-context"><div><span>VISITA PREVISTA NO PLANEJAMENTO</span><b>{activePlan.activity}</b><small>{activePlan.trialId} · {formatDate(activePlan.start)} · versão {activePlan.version}</small></div><Status kind={activePlan.start < todayIso() ? 'attention' : 'ok'}>{activePlan.start < todayIso() ? 'Em atraso' : 'No prazo'}</Status></section>}
       <input type="hidden" name="plannedId" value={activePlan?.id ?? ''} /><input type="hidden" name="recordStream" value={mode} /><input type="hidden" name="baseScope" value="Categoria da área" /><input type="hidden" name="areaCategory" value={activeAreaCategory} /><input type="hidden" name="baseMacroGroup" value={installedGroups[0] ?? groupFromCategory(activeAreaCategory)} /><input type="hidden" name="macroStage" value={macroStage} /><input type="hidden" name="visitStage" value={visitStage} /><input type="hidden" name="expectedStage" value={expectedStage} /><input type="hidden" name="groupAssessments" value={assessments} /><input type="hidden" name="calculatedQualityScore" value={combined.score} />

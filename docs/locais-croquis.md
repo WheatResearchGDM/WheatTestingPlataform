@@ -104,10 +104,11 @@ interface FieldLog {
   notes: string;
   measurements: Record<string, string>;
   photoIds: string[];
+  capturePosition?: LonLat;
 }
 ```
 
-No armazenamento atual, `LocalGISRecord` guarda o limite, `LayoutSnapshot` guarda croqui e parcelas, `Trial` identifica o ensaio e `PlannedActivity` e `Activity` alimentam agenda e registros. O status inicial da agenda continua sendo `Não iniciado`, equivalente a `Pendente`. A chave da parcela é a combinação de safra, local, croqui e célula `ROW/COL`. O registro guarda a chave da célula e resolve o croqui pelo ensaio. PlotID é o rótulo de campo e pode se repetir. Publish futuro em SQL deve usar FKs compostas e uma relação FieldLogPlot quando um registro tiver várias parcelas.
+No armazenamento atual, `LocalGISRecord` guarda o limite, `LayoutSnapshot` guarda croqui e parcelas, `Trial` identifica o ensaio e `PlannedActivity` e `Activity` alimentam agenda e registros. O status inicial da agenda continua sendo `Não iniciado`, equivalente a `Pendente`. A chave da parcela é a combinação de safra, local, croqui e célula `ROW/COL`. O registro guarda a chave da célula e resolve o croqui pelo ensaio. PlotID é o rótulo de campo e pode se repetir. A migração para SQL deve usar FKs compostas e uma relação FieldLogPlot quando um registro tiver várias parcelas.
 
 ## Contrato de ingestão
 
@@ -115,7 +116,7 @@ No armazenamento atual, `LocalGISRecord` guarda o limite, `LayoutSnapshot` guard
 - Para importar uma agenda, use uma aba chamada `Cronograma`, `Condução`, `Agenda` ou `Schedule`, com cabeçalho na primeira linha. Campos: `Atividade`, `Início`, `Fim`, `Ensaio`, `Estádio` e `TarefaID`. `Atividade` e `Início` são obrigatórios. Datas podem ser células de data do Excel, ISO ou DD/MM/AAAA. Fim vazio usa início. Ensaio vazio aplica a demanda a todos os ensaios do croqui. Use TarefaID estável em reimportações, especialmente quando repetir a atividade. Sem cronograma explícito, a agenda padrão segue as atividades configuradas.
 - A confirmação gera anéis GeoJSON em longitude/latitude, mantém os metadados de grade e valida o perímetro quando cadastrado. O cálculo de troca metro/grau é local e usa a aproximação já existente do editor. Locais legados sem perímetro continuam editáveis.
 - Demandas importadas incluem o centro das parcelas do ensaio. O planejador de rotas já existente otimiza paradas por local. O botão de rota do dia semeia sua seleção para a safra e a data da sessão atual.
-- O Registro de Campo carrega PlotIDs do croqui salvo para o ensaio selecionado e guarda o vínculo junto da atividade e de suas fotos. A seleção de parcela é opcional. Captura GPS de fotos e múltiplos alvos na mesma coleta ficam para a migração do serviço de registros.
+- O Registro de Campo carrega PlotIDs do croqui salvo para o ensaio selecionado e guarda o vínculo junto da atividade e de suas fotos. A seleção de parcela é opcional. O botão Vincular posição GPS grava uma coordenada compartilhada pelo registro e seus anexos. Múltiplos alvos na mesma coleta ficam para a migração do serviço de registros.
 - Ortomosaico e NDVI aceitam camadas XYZ HTTPS e opacidade. GeoTIFF bruto precisa ser publicado em mosaicos XYZ antes de usar a camada.
 
 ## Checklist de migração
