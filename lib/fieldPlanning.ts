@@ -47,21 +47,24 @@ export function buildFieldPlanning(payload: LayoutFinalization, current: Harvest
     newPlans.length = 0;
     const normalize = (value: string) => value.trim().toLocaleLowerCase('pt-BR');
     for (const task of payload.workbookTasks) {
-      const targets = task.trialName ? newTrials.filter((trial) => normalize(trial.name) === normalize(task.trialName)) : newTrials;
+      const targets = task.scope === 'location' ? newTrials.slice(0, 1) : task.trialName ? newTrials.filter((trial) => normalize(trial.name) === normalize(task.trialName)) : newTrials;
       if (!targets.length) throw new Error('Ensaio do cronograma não encontrado: ' + task.trialName + '.');
       for (const trial of targets) {
         const index = newTrials.indexOf(trial);
-        const id = [payload.location.id, payload.mapId, 'xlsx', encodeURIComponent(task.key), encodeURIComponent(trial.id)].join('-');
+        const linked = task.existingPlanId ? current.schedule.find((plan) => plan.id === task.existingPlanId && (task.scope === 'location' ? plan.locationId === payload.location.id && plan.scope === 'location' : plan.trialId === trial.id && plan.scope !== 'location')) : undefined;
+        const id = linked?.id ?? (task.scope === 'location'
+          ? [payload.location.id, 'location-xlsx', encodeURIComponent(task.key)].join('-')
+          : [payload.location.id, payload.mapId, 'xlsx', encodeURIComponent(task.key), encodeURIComponent(trial.id)].join('-'));
         const previous = current.schedule.find((plan) => plan.id === id);
         if (previous?.status === 'Concluído' || (previous && current.activities.some((log) => log.plannedId === id))) {
           newPlans.push(previous);
           continue;
         }
-        const [lat, lng] = payload.allocations[index].firstPlotCoordinate;
-        newPlans.push({ ...previous, id, trialId: trial.id, locationId: payload.location.id, areaCategory: payload.areaType,
+        const [lat, lng] = task.scope === 'location' ? [existingLocation?.lat ?? payload.location.lat, existingLocation?.lng ?? payload.location.lng] : payload.allocations[index].firstPlotCoordinate;
+        newPlans.push({ ...previous, id, trialId: task.scope === 'location' && linked && !removedIds.has(linked.trialId) ? linked.trialId : trial.id, locationId: payload.location.id, scope: task.scope ?? previous?.scope, areaCategory: payload.areaType,
           destination: { lat, lng }, activity: task.name, category: task.stage, start: task.start, end: task.end,
-          status: previous?.status ?? 'Não iniciado', owner: previous?.owner ?? trial.owner, priority: previous?.priority ?? trial.priority,
-          notes: previous?.notes ?? 'Importado do cronograma Excel', originalStart: previous?.originalStart ?? task.start,
+          status: previous?.status ?? 'Não iniciado', stream: task.stream ?? previous?.stream, owner: task.owner || previous?.owner || trial.owner, priority: previous?.priority ?? trial.priority,
+          notes: task.notes || previous?.notes || 'Importado do cronograma Excel', originalStart: previous?.originalStart ?? task.start,
           originalEnd: previous?.originalEnd ?? task.end, version: previous ? previous.version + Number(previous.start !== task.start || previous.end !== task.end) : 1 });
       }
     }
@@ -69,7 +72,7 @@ export function buildFieldPlanning(payload: LayoutFinalization, current: Harvest
   const newPlanIds = new Set(newPlans.map((plan) => plan.id));
   const mapPlanPrefix = `${payload.location.id}-${payload.mapId}-`;
   const preservedMapPlans = current.schedule.filter((plan) => plan.id.startsWith(mapPlanPrefix) && !newPlanIds.has(plan.id) && (plan.status === 'Concluído' || current.activities.some((activity) => activity.plannedId === plan.id)));
-  const schedule = [...current.schedule.filter((plan) => !plan.id.startsWith(mapPlanPrefix) && (!removedIds.has(plan.trialId) || protectedIds.has(plan.trialId))), ...preservedMapPlans, ...newPlans];
+  const schedule = [...current.schedule.filter((plan) => !newPlanIds.has(plan.id) && !plan.id.startsWith(mapPlanPrefix) && (!removedIds.has(plan.trialId) || protectedIds.has(plan.trialId))), ...preservedMapPlans, ...newPlans];
   const trials = [...current.trials.filter((trial) => !previousTrials.some((previous) => previous.id === trial.id) || protectedIds.has(trial.id)), ...newTrials];
   const localTrials = trials.filter((trial) => trial.locationId === payload.location.id);
   const location = { ...existingLocation, ...payload.location, city, lat: existingLocation?.lat ?? payload.location.lat, lng: existingLocation?.lng ?? payload.location.lng, program: existingLocation?.program ?? context.program, rha: context.rha, region: context.rha, trials: localTrials.length, plots: localTrials.reduce((sum, trial) => sum + trial.plots, 0), status: existingLocation?.status ?? 'ok' as const };

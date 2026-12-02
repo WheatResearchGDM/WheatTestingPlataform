@@ -1254,3 +1254,25 @@ button,input,select,textarea { font-family:Calibri,"Segoe UI",Arial,sans-serif; 
   .local-gis-exclusive > .local-gis-toolbar { flex-wrap:wrap; overflow:visible; }
   .local-gis-exclusive .local-gis-measure-readout { display:none; }
 }
+
+.dv-dashboard{display:grid;gap:16px;padding-bottom:20px}
+.dv-heading,.dv-actions,.dv-filters{display:flex;flex-wrap:wrap;align-items:end;gap:12px}
+.dv-heading{justify-content:space-between}.dv-heading h1{margin:0}
+.dv-actions,.dv-section,.dv-metrics article{padding:16px}
+.dv-metrics{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.dv-metrics article{display:grid;gap:5px}.dv-metrics strong{font-size:clamp(1.3rem,3vw,2.1rem)}
+.dv-board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:12px}
+.dv-section h2{margin:0 0 8px;font-size:1.15rem}.dv-section h3{font-size:.95rem}
+.dv-section ol{list-style:none;padding:0;margin:0}
+.dv-section li{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid #e4ebe6;padding:8px 0}
+.dv-section li button{border:0;background:none;color:inherit;cursor:pointer;text-align:left;padding:0;text-decoration:underline}
+.dv-section article,.dv-local article{border-bottom:1px solid #e4ebe6;padding:10px 0}
+.dv-section article small,.dv-local article small,.dv-actions label,.dv-heading label,.dv-local label{display:block}
+.dv-section article p,.dv-local article p{overflow-wrap:anywhere;margin:6px 0}
+.dv-section a,.dv-actions a,.dv-local a{color:#24634b;font-weight:650}.dv-critical{color:#a5382d}
+.dv-actions select,.dv-heading select,.dv-section select,.dv-local input,.dv-local select,.dv-local textarea{display:block;max-width:100%;min-width:0;padding:7px 8px;border:1px solid #cad7ce;border-radius:6px;background:white;color:inherit}
+.dv-local form{display:grid;gap:10px;margin:10px 0}.dv-local label input,.dv-local label select,.dv-local label textarea{width:100%}
+.dv-dates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.dv-local details{margin:12px 0}.dv-local summary,.dv-secondary-nav summary{cursor:pointer;font-weight:650}
+.dv-secondary-nav{margin:8px 0}.dv-secondary-nav summary{font-size:.84rem;padding:8px 12px}
+@media(max-width:1040px){.dv-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}.dv-board{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:680px){.dv-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.dv-board{grid-template-columns:1fr}}
