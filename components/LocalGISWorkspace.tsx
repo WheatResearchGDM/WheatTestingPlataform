@@ -9,7 +9,7 @@ import { readMapCatalog } from '../lib/mapStorage';
 import { getMapFolderId, getMapFolderName } from '../lib/mapFolders';
 import { parseLayout } from '../lib/layoutStorage';
 import {
-  areaSquareMeters, geometryBounds, lineLengthMeters, makeId, newLocalGISRecord, utmToLonLat,
+  areaSquareMeters, geometryBounds, lineLengthMeters, lonLatToUtm, makeId, newLocalGISRecord, utmToLonLat,
   type LocalAttachment, type LocalFeature, type LocalGISRecord, type LocalGeometry, type LocalLayer, type Position,
 } from '../lib/localGIS';
 import { getLocalGISAttachment, listLocalGIS, putLocalGIS, putLocalGISAttachment } from '../lib/localGISRepository';
@@ -143,16 +143,18 @@ function exportKml(record: LocalGISRecord) {
   const url = URL.createObjectURL(new Blob([xml], { type: 'application/vnd.google-earth.kml+xml' }));
   const link = document.createElement('a'); link.href = url; link.download = (record.code || 'local') + '.kml'; link.click(); URL.revokeObjectURL(url);
 }
-function ActiveMap({ record, tool, points, fitToken, onMapPoint, onVertex }: {
-  record: LocalGISRecord; tool: Tool; points: Position[]; fitToken: number; onMapPoint: (point: Position) => void; onVertex: (ringIndex: number, vertexIndex: number, point: Position) => void;
+function ActiveMap({ record, tool, points, fitToken, browserOpen, panelOpen, onMapPoint, onVertex }: {
+  record: LocalGISRecord; tool: Tool; points: Position[]; fitToken: number; browserOpen: boolean; panelOpen: boolean; onMapPoint: (point: Position) => void; onVertex: (ringIndex: number, vertexIndex: number, point: Position) => void;
 }) {
   const map = useMap();
   const lastFit = useRef(-1);
+  const hudLayout = useRef({ browserOpen, panelOpen });
+  hudLayout.current = { browserOpen, panelOpen };
   useEffect(() => {
     if (lastFit.current !== fitToken) {
       lastFit.current = fitToken;
       const bounds = geometryBounds(record.boundary?.geometry ?? null);
-      if (bounds) map.fitBounds(bounds, { padding: [36, 36], maxZoom: 19 });
+      if (bounds) map.flyToBounds(bounds, { paddingTopLeft: [hudLayout.current.browserOpen ? 292 : 24, 132], paddingBottomRight: [hudLayout.current.panelOpen ? 430 : 24, 44], maxZoom: 19, animate: true, duration: .65 });
       else map.setView([record.center[1], record.center[0]], record.zoom);
     } else {
       map.setView([record.center[1], record.center[0]], record.zoom);
@@ -186,6 +188,17 @@ function ActiveMap({ record, tool, points, fitToken, onMapPoint, onVertex }: {
     {points.map((point, index) => <CircleMarker key={'temp-' + index} center={[point[1], point[0]]} radius={5} pathOptions={{ color: '#fff', weight: 2, fillColor: '#f2c14e', fillOpacity: 1 }} />)}
   </>;
 }
+function MapStatusTracker({ onCursor, onZoom }: { onCursor: (point: Position | null) => void; onZoom: (zoom: number) => void }) {
+  const map = useMap();
+  useMapEvents({
+    mousemove(event) { onCursor([event.latlng.lng, event.latlng.lat]); },
+    mouseout() { onCursor(null); },
+    zoomend() { onZoom(map.getZoom()); },
+  });
+  useEffect(() => { onZoom(map.getZoom()); }, [map, onZoom]);
+  return null;
+}
+
 export default function LocalGISWorkspace({ harvestId, harvestName, locations, trials, schedule, locked, onExit, onUpsertLocation, renderTrialManagement }: Props) {
   const [records, setRecords] = useState<LocalGISRecord[]>([]);
   const [mapCatalogs, setMapCatalogs] = useState<Record<string, LayoutSnapshot[]>>({});
@@ -203,6 +216,9 @@ export default function LocalGISWorkspace({ harvestId, harvestName, locations, t
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [panelOpen, setPanelOpen] = useState(true);
+  const [browserOpen, setBrowserOpen] = useState(true);
+  const [cursorPosition, setCursorPosition] = useState<Position | null>(null);
+  const [mapZoomLevel, setMapZoomLevel] = useState(15);
   const [fitToken, setFitToken] = useState(0);
   useEffect(() => { void listLocalGIS(harvestId).then((items) => setRecords(items as LocalGISRecord[])).catch((error) => setMessage(error instanceof Error ? error.message : 'Falha ao carregar locais GIS.')); }, [harvestId]);
   async function refreshMapCatalogs() {
@@ -274,19 +290,33 @@ export default function LocalGISWorkspace({ harvestId, harvestName, locations, t
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Não foi possível salvar o local.'); }
     finally { setBusy(false); }
   }
+  function setSearchCenter(lng: number, lat: number) {
+    if (record) patchRecord({ center: [lng, lat], zoom: 17 });
+    else {
+      const draft = newLocalGISRecord(harvestId, lat, lng);
+      draft.zoom = 17;
+      setRecord(draft); setTab('overview'); setTool('pan'); setPanelOpen(true);
+    }
+    setFitToken((value) => value + 1);
+  }
   async function searchPlace() {
-    if (!search.trim() || !record) return;
+    if (!search.trim()) return;
+    const normalizedSearch = search.trim().toLocaleLowerCase('pt-BR');
+    const localMatch = locations.find((item) => [item.name, item.id, item.city].some((value) => value?.toLocaleLowerCase('pt-BR').includes(normalizedSearch)));
+    if (localMatch) { openExisting(localMatch); return; }
+    const savedMatch = records.find((item) => [item.name, item.code, item.city].some((value) => value?.toLocaleLowerCase('pt-BR').includes(normalizedSearch)));
+    if (savedMatch) { openStored(savedMatch); return; }
     const decimal = search.trim().match(/^(-?\d+(?:\.\d+)?)\s*[,;]\s*(-?\d+(?:\.\d+)?)$/);
     const utm = search.trim().match(/^(?:UTM\s*)?(\d{1,2})\s*([NS])?\s*[,; ]\s*(\d{5,7})\s*[,; ]\s*(\d{6,8})$/i);
-    if (decimal) { const lat = Number(decimal[1]), lng = Number(decimal[2]); if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180) { patchRecord({ center: [lng, lat], zoom: 17 }); return; } }
-    if (utm) { const point = utmToLonLat(Number(utm[3]), Number(utm[4]), Number(utm[1]), (utm[2] ?? 'S').toUpperCase() as 'N'|'S'); patchRecord({ center: point, zoom: 17 }); return; }
+    if (decimal) { const lat = Number(decimal[1]), lng = Number(decimal[2]); if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180) { setSearchCenter(lng, lat); return; } }
+    if (utm) { const point = utmToLonLat(Number(utm[3]), Number(utm[4]), Number(utm[1]), (utm[2] ?? 'S').toUpperCase() as 'N'|'S'); setSearchCenter(point[0], point[1]); return; }
     setBusy(true);
     try {
       const response = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent(search.trim()));
       if (!response.ok) throw new Error('Busca indisponível. Tente coordenadas decimais ou UTM.');
       const results = await response.json() as Array<{lat:string;lon:string;display_name:string}>;
       if (!results.length) throw new Error('Nenhum endereço foi encontrado.');
-      patchRecord({ center: [Number(results[0].lon), Number(results[0].lat)], zoom: 17 }); setMessage(results[0].display_name);
+      setSearchCenter(Number(results[0].lon), Number(results[0].lat)); setMessage(results[0].display_name);
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Falha na busca do local.'); }
     finally { setBusy(false); }
   }
@@ -329,29 +359,77 @@ export default function LocalGISWorkspace({ harvestId, harvestName, locations, t
     patchRecord({ customProperties: { ...record.customProperties, [customField.trim()]: customValue } }); setCustomField(''); setCustomValue('');
   }
   const mapCenter = record?.center ?? [-53.05, -29.63] as Position;
-  const panelLabel = tab === 'overview' ? 'Visão geral' : tab === 'subareas' ? 'Subáreas e camadas' : tab === 'history' ? 'Histórico' : tab === 'attachments' ? 'Anexos' : 'Configurações';
+  const recordSaved = Boolean(record && records.some((item) => item.id === record.id));
+  const statusPoint = cursorPosition ?? record?.center ?? null;
+  const statusUtm = statusPoint ? lonLatToUtm(statusPoint[0], statusPoint[1]) : null;
+  const scaleLatitude = statusPoint?.[1] ?? 0;
+  const scaleDenominator = Math.max(1, Math.round((156543.03392 * Math.cos(scaleLatitude * Math.PI / 180) / 2 ** mapZoomLevel) / .000264583));
+  const scaleBarMeters = 80 * scaleDenominator * .000264583;
+  const scaleBarLabel = scaleBarMeters >= 1000 ? (scaleBarMeters / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' km' : Math.round(scaleBarMeters).toLocaleString('pt-BR') + ' m';
+  const boundaryGeometry = record?.boundary?.geometry ?? null;
+  const perimeterMeters = geometryPolygons(boundaryGeometry).reduce((sum, polygon) => sum + polygon.reduce((part, ring) => part + lineLengthMeters(ring), 0), 0);
 
-  return <div className="local-gis-root" role="application" aria-label="Cadastro e gerenciamento geográfico de locais">
-    <header className="local-gis-header"><div><span>{harvestName}</span><strong>{record?.name || 'Cadastro e gerenciamento de locais'}</strong></div><div className="local-gis-head-actions"><button type="button" onClick={() => { setRecord(null); setTool('pan'); onExit(); }}>Voltar</button>{record && <button type="button" className="primary-button" disabled={locked || busy} onClick={() => void saveRecord()}>{busy ? 'Salvando…' : 'Salvar local'}</button>}</div></header>
+  useEffect(() => {
+    function onShortcut(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('input,textarea,select,[contenteditable="true"]')) return;
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        if (record) void saveRecord();
+      } else if (event.key === 'Escape') {
+        if (points.length) { setPoints([]); setTool('pan'); }
+        else if (panelOpen) setPanelOpen(false);
+        else if (browserOpen) setBrowserOpen(false);
+      } else if (!event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'n' && !locked) {
+        newLocal();
+      } else if (!event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'm' && record) {
+        setPoints([]); setTool('measure');
+      }
+    }
+    window.addEventListener('keydown', onShortcut);
+    return () => window.removeEventListener('keydown', onShortcut);
+  }, [panelOpen, browserOpen, points.length, record, locked, saveRecord, newLocal]);
+
+  return <div className="local-gis-root" data-mode={recordSaved ? 'manage' : 'create'} role="application" aria-label="Cadastro e gerenciamento geográfico de locais">
+    <header className="local-gis-header">
+      <button type="button" className="local-gis-nav-toggle" aria-expanded={browserOpen} aria-label={browserOpen ? 'Recolher navegador de locais' : 'Abrir navegador de locais'} title="Navegador de locais" onClick={() => setBrowserOpen((open) => !open)}>☰</button>
+      <div className="local-gis-header-context">
+        <nav className="local-gis-breadcrumb" aria-label="Caminho do local">
+          <span>{harvestName}</span><span aria-hidden="true">›</span><strong>{record?.name || record?.code || 'Cadastro e gestão GIS'}</strong>
+        </nav>
+        <label className="local-gis-spatial-search">
+          <span aria-hidden="true">⌕</span>
+          <input aria-label="Buscar endereço, nome, coordenada Lat/Long ou UTM" value={search} onChange={(event) => setSearch(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void searchPlace(); }} placeholder="Buscar endereço, local, Lat/Long ou UTM" />
+          <button type="button" onClick={() => void searchPlace()} disabled={busy}>Buscar</button>
+        </label>
+        <div className="local-gis-open-tabs" aria-label="Locais ativos">
+          <button type="button" className="active" onClick={() => record && setPanelOpen(true)} title={record?.name || record?.code || 'Selecione um local'}>{record?.name || record?.code || 'Mapa da safra'}</button>
+          <button type="button" className="local-gis-new-tab" disabled={locked} aria-label="Novo local" title="Novo local (N)" onClick={newLocal}>＋</button>
+        </div>
+      </div>
+      <div className="local-gis-head-actions">
+        <button type="button" onClick={() => { setRecord(null); setTool('pan'); onExit(); }}>Voltar</button>
+      </div>
+    </header>
+
     <div className="local-gis-toolbar" role="toolbar" aria-label="Ferramentas do mapa">
-      <input aria-label="Buscar endereço, coordenada ou UTM" value={search} onChange={(event) => setSearch(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void searchPlace(); }} placeholder="Endereço, nome, Lat/Long ou UTM" />
-      <button type="button" onClick={() => void searchPlace()} disabled={busy}>Buscar</button>
-      <select aria-label="Camada base" value={record?.baseLayer ?? 'satellite'} disabled={!record} onChange={(event) => patchRecord({ baseLayer: event.target.value as LocalGISRecord['baseLayer'] })}><option value="satellite">Satélite</option><option value="hybrid">Híbrido</option><option value="terrain">Terreno</option><option value="street">Ruas</option></select>
-      <button type="button" className={tool === 'pan' ? 'active' : ''} onClick={() => { setTool('pan'); setPoints([]); }}>Mover / editar vértices</button>
-      <button type="button" className={tool === 'boundary' ? 'active' : ''} disabled={!record || locked} onClick={() => { setTool('boundary'); setPoints([]); }}>Desenhar perímetro</button>
-      <button type="button" className={tool === 'subarea' ? 'active' : ''} disabled={!record || locked} onClick={() => { setTool('subarea'); setPoints([]); setTab('subareas'); }}>Desenhar subárea</button>
-      <button type="button" className={tool === 'marker' ? 'active' : ''} disabled={!record || locked} onClick={() => setTool('marker')}>Adicionar ponto</button>
-      <button type="button" className={tool === 'measure' ? 'active' : ''} disabled={!record} onClick={() => { setTool('measure'); setPoints([]); }}>Medir distância</button>
-      <label className="local-gis-file-button">Importar arquivo<input type="file" accept=".geojson,.json,.kml,.kmz,.zip" disabled={!record || locked || busy} onChange={(event) => { void importFile(event.target.files?.[0]); event.target.value = ''; }} /></label>
-      {(tool === 'boundary' || tool === 'subarea' || tool === 'measure') && <button type="button" onClick={finishGeometry}>{tool === 'measure' ? 'Concluir medida' : 'Concluir desenho'}</button>}
-      {points.length > 0 && <button type="button" onClick={() => setPoints([])}>Limpar desenho</button>}
-      {record && <div className="local-gis-export"><button type="button" onClick={() => exportGeoJson(record)}>GeoJSON</button><button type="button" onClick={() => exportKml(record)}>KML</button></div>}
-      <button type="button" className="local-gis-panel-toggle" onClick={() => setPanelOpen((open) => !open)}>{panelOpen ? 'Recolher painel' : 'Abrir painel'}</button>
+      <button type="button" className={tool === 'pan' ? 'active' : ''} title="Mover o mapa e editar vértices" aria-pressed={tool === 'pan'} onClick={() => { setTool('pan'); setPoints([]); }}><span aria-hidden="true">✥</span><span>Mover</span></button>
+      <button type="button" className={tool === 'boundary' ? 'active' : ''} disabled={!record || locked} title="Desenhar ou atualizar o perímetro" aria-pressed={tool === 'boundary'} onClick={() => { setTool('boundary'); setPoints([]); }}><span aria-hidden="true">⬠</span><span>Perímetro</span></button>
+      <button type="button" className={tool === 'subarea' ? 'active' : ''} disabled={!record || locked} title="Desenhar subárea" aria-pressed={tool === 'subarea'} onClick={() => { setTool('subarea'); setPoints([]); setTab('subareas'); }}><span aria-hidden="true">▧</span><span>Subárea</span></button>
+      <button type="button" className={tool === 'marker' ? 'active' : ''} disabled={!record || locked} title="Adicionar ponto de interesse" aria-pressed={tool === 'marker'} onClick={() => setTool('marker')}><span aria-hidden="true">⌖</span><span>Ponto</span></button>
+      <button type="button" className={tool === 'measure' ? 'active' : ''} disabled={!record} title="Medir distância, área e perímetro (M)" aria-pressed={tool === 'measure'} onClick={() => { setTool('measure'); setPoints([]); }}><span aria-hidden="true">⌁</span><span>Medir</span></button>
+      <label className="local-gis-layer-select"><span>Base</span><select aria-label="Camada base" value={record?.baseLayer ?? 'satellite'} disabled={!record} onChange={(event) => patchRecord({ baseLayer: event.target.value as LocalGISRecord['baseLayer'] })}><option value="satellite">Satélite</option><option value="hybrid">Híbrido</option><option value="terrain">Terreno</option><option value="street">Ruas</option></select></label>
+      <label className="local-gis-file-button" title="Importar GeoJSON, KML, KMZ ou shapefile ZIP"><span aria-hidden="true">↑</span><span>Importar</span><input type="file" accept=".geojson,.json,.kml,.kmz,.zip" disabled={!record || locked || busy} onChange={(event) => { void importFile(event.target.files?.[0]); event.target.value = ''; }} /></label>
+      {(tool === 'boundary' || tool === 'subarea' || tool === 'measure') && <button type="button" className="local-gis-finish-tool" onClick={finishGeometry}>{tool === 'measure' ? 'Concluir medida' : 'Concluir desenho'}</button>}
+      {points.length > 0 && <button type="button" className="local-gis-clear-tool" onClick={() => setPoints([])}>Limpar</button>}
+      {record && <details className="local-gis-tools-more"><summary>Mais</summary><div>{record && <><button type="button" onClick={() => exportGeoJson(record)}>Exportar GeoJSON</button><button type="button" onClick={() => exportKml(record)}>Exportar KML</button></>}</div></details>}
+      {record && <button type="button" className="local-gis-panel-toggle" aria-expanded={panelOpen} onClick={() => setPanelOpen((open) => !open)}>{panelOpen ? 'Recolher painel' : 'Inspector'}</button>}
     </div>
-    <aside className="local-gis-browser">
+
+    {browserOpen && <aside className="local-gis-browser" aria-label="Navegador de locais, croquis e ensaios">
       <div className="local-gis-browser-head">
-        <b>Locais e pastas da safra</b>
-        <button type="button" disabled={locked} onClick={newLocal}>+ Novo local</button>
+        <div><small>{harvestName}</small><b>Locais e croquis</b></div>
+        <button type="button" disabled={locked} onClick={newLocal}>＋ Novo</button>
       </div>
       <div className="local-gis-local-list">
         {locations.map((location) => {
@@ -362,24 +440,25 @@ export default function LocalGISWorkspace({ harvestId, harvestName, locations, t
             <section className="local-gis-location-tree" key={location.id}>
               <button className={`local-gis-tree-location ${record?.code === location.id ? 'active' : ''}`} onClick={() => openExisting(location)}>
                 <b>{location.name}</b>
-                <small>{location.id} · {location.city} · {location.plots} parcelas · {activityCount} atividades</small>
+                <small>{location.id} · {location.city} · {location.plots.toLocaleString('pt-BR')} parcelas · {activityCount} atividades</small>
               </button>
               {folders.map((snapshot) => {
                 const mapId = getMapFolderId(snapshot);
                 const folderTrials = localTrials.filter((trial) => trial.mapId === mapId);
                 const folderActivityCount = schedule.filter((item) => folderTrials.some((trial) => trial.id === item.trialId)).length;
                 const savedLabel = snapshot.savedAt ? new Date(snapshot.savedAt).toLocaleDateString('pt-BR') : 'sem alterações salvas';
+                const parcelLabel = Array.isArray(snapshot.plots) ? (snapshot.plots.length.toLocaleString('pt-BR') + ' parcelas') : 'geometria salva';
                 return (
                   <div className="local-gis-tree-folder" key={mapId}>
                     <button className={`local-gis-tree-map ${selectedMapId === mapId ? 'active' : ''}`} onClick={() => openCroqui(location, mapId)}>
-                      <b>📂 {getMapFolderName(snapshot)}</b>
+                      <b>▤ {getMapFolderName(snapshot)}</b>
                       <small>{snapshot.fileName || 'Croqui por lista'} · {savedLabel}</small>
-                      <small>{snapshot.plots?.length ?? 0} parcelas · {folderTrials.length} ensaios · {folderActivityCount} atividades</small>
+                      <small>{parcelLabel} · {folderTrials.length} ensaios · {folderActivityCount} atividades</small>
                     </button>
                     {folderTrials.map((trial) => (
-                      <button key={trial.id} className="local-gis-tree-trial" onClick={() => openCroqui(location, mapId)} title={`${trial.name} · ${trial.plots} parcelas`}>
+                      <button key={trial.id} className="local-gis-tree-trial" onClick={() => openCroqui(location, mapId)} title={trial.name + ' · ' + trial.plots + ' parcelas'}>
                         🌱 {trial.name}
-                        <small>{trial.id} · {trial.plots} parcelas</small>
+                        <small>{trial.id} · {trial.plots.toLocaleString('pt-BR')} parcelas</small>
                       </button>
                     ))}
                   </div>
@@ -396,37 +475,67 @@ export default function LocalGISWorkspace({ harvestId, harvestName, locations, t
           </button>
         ))}
       </div>
-    </aside>
+    </aside>}
+
     <section className="local-gis-map" aria-label="Mapa interativo">
-      {record ? <MapContainer center={[mapCenter[1], mapCenter[0]]} zoom={record.zoom} scrollWheelZoom className="local-gis-leaflet"><ActiveMap record={record} tool={tool} points={points} fitToken={fitToken} onMapPoint={onMapPoint} onVertex={updateVertex} /></MapContainer> : <div className="local-gis-empty"><h2>Cadastro e gerenciamento GIS</h2><p>Selecione um local para gerenciar ou crie um novo cadastro. O mapa e seus dados serão salvos na pasta da safra.</p><button className="primary-button" disabled={locked} onClick={newLocal}>Cadastrar local</button></div>}
-      {record && <div className="local-gis-measure-readout"><span>Área do limite</span><b>{polygonAreaLabel(record.boundary?.geometry ?? null)}</b><span>Perímetro estimado</span><b>{record.boundary?.geometry?.type === 'Polygon' ? lineLengthMeters(record.boundary.geometry.coordinates[0] ?? []).toLocaleString('pt-BR',{maximumFractionDigits:1}) + ' m' : '—'}</b>{tool === 'measure' && points.length > 1 && <span>Régua: {lineLengthMeters(points).toLocaleString('pt-BR',{maximumFractionDigits:1})} m</span>}</div>}
+      {record ? <MapContainer center={[mapCenter[1], mapCenter[0]]} zoom={record.zoom} scrollWheelZoom className="local-gis-leaflet">
+        <MapStatusTracker onCursor={setCursorPosition} onZoom={setMapZoomLevel} />
+        <ActiveMap record={record} tool={tool} points={points} fitToken={fitToken} browserOpen={browserOpen} panelOpen={panelOpen} onMapPoint={onMapPoint} onVertex={updateVertex} />
+      </MapContainer> : <div className="local-gis-empty"><h2>Cadastro e gestão GIS</h2><p>Selecione um local no navegador ou pesquise um endereço ou coordenada. O mapa permanece em tela cheia; os painéis flutuam sobre o canvas.</p><button className="primary-button" disabled={locked} onClick={newLocal}>＋ Novo local</button></div>}
+      {record && <div className="local-gis-measure-readout"><span>Área</span><b>{polygonAreaLabel(record.boundary?.geometry ?? null)}</b><span>Perímetro</span><b>{perimeterMeters ? perimeterMeters.toLocaleString('pt-BR',{maximumFractionDigits:1}) + ' m' : '—'}</b>{tool === 'measure' && points.length > 1 && <><span>Régua</span><b>{lineLengthMeters(points).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' m'}</b></>}</div>}
       {message && <div role="status" className="local-gis-message">{message}</div>}
     </section>
-    {record && panelOpen && <aside className="local-gis-drawer">
-      <header><div><small>{panelLabel}</small><h2>{record.name || 'Novo local'}</h2></div><button type="button" onClick={() => setPanelOpen(false)} aria-label="Recolher painel">×</button></header>
-      <nav aria-label="Seções do local">{([['overview','Visão geral'],['trials','Ensaios e parcelas'],['subareas','Subáreas'],['history','Atividades'],['attachments','Anexos'],['settings','Configurações']] as Array<[PanelTab,string]>).map(([key,label]) => <button type="button" key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>{label}</button>)}</nav>
+
+    {record && panelOpen && <aside className="local-gis-drawer" aria-label={recordSaved ? 'Gestão do local' : 'Cadastro do local'}>
+      <header className="local-gis-inspector-head">
+        <div><small>{recordSaved ? 'GESTÃO DO LOCAL' : 'CADASTRO DE LOCAL'}</small><h2>{record.name || record.code || 'Novo local'}</h2></div>
+        <button type="button" onClick={() => setPanelOpen(false)} aria-label="Recolher Inspector">×</button>
+      </header>
+      <div className="local-gis-inspector-kpis">
+        <span><small>ÁREA</small><b>{polygonAreaLabel(record.boundary?.geometry ?? null)}</b></span>
+        <span><small>SAFRA</small><b>{harvestName}</b></span>
+        <span><small>STATUS</small><b>{recordSaved ? 'Salvo' : record.boundary ? 'Pronto para salvar' : 'Rascunho'}</b></span>
+      </div>
+      <nav className="local-gis-inspector-tabs" aria-label="Seções do local">
+        {([['overview','Visão geral'],['trials','Subáreas / parcelas'],['subareas','Camadas / voos'],['history','Operações']] as Array<[PanelTab,string]>).map(([key,label]) => <button type="button" key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>{label}</button>)}
+        <details className={`local-gis-more-tabs ${tab === 'attachments' || tab === 'settings' ? 'active' : ''}`}><summary>Mais</summary><div><button type="button" onClick={() => setTab('attachments')}>Anexos</button><button type="button" onClick={() => setTab('settings')}>Configurações</button></div></details>
+      </nav>
       <div className="local-gis-drawer-body">
         {tab === 'trials' && (locations.some((location) => location.id === record.code) && renderTrialManagement ? renderTrialManagement(record.code, selectedMapId, refreshMapCatalogs, () => setSelectedMapId(null), () => { setRecords((items) => items.filter((item) => item.code !== record.code)); setRecord(null); setSelectedMapId(null); setTab('overview'); }) : <div className="local-gis-trial-gate"><b>Salve o local GIS para abrir o cadastro de ensaios.</b><p>Depois de salvar o perímetro e os dados do local, este painel libera o fluxo de croqui Excel, faixas, PlotIDs e parcelas.</p><button type="button" className="primary-button" onClick={() => setTab('overview')}>Voltar aos dados do local</button></div>)}
         {tab === 'overview' && <div className="local-gis-form">
-          <label>Código / ID<input maxLength={80} disabled={locked} value={record.code} onChange={(event) => patchRecord({ code: event.target.value.toUpperCase() })} placeholder="Ex.: PF01" /></label>
-          <label>Nome do local<input maxLength={160} disabled={locked} value={record.name} onChange={(event) => patchRecord({ name: event.target.value })} /></label>
-          <label>Município<input disabled={locked} value={record.city} onChange={(event) => patchRecord({ city: event.target.value })} /></label>
-          <label>UF<select disabled={locked} value={record.uf} onChange={(event) => patchRecord({ uf: event.target.value })}>{['RS','SC','PR','SP','MG','GO','MS','MT','BA','DF','Outro'].map((uf) => <option key={uf}>{uf}</option>)}</select></label>
-          <label>Categoria / tipo de uso<input maxLength={80} disabled={locked} value={record.category} onChange={(event) => patchRecord({ category: event.target.value })} /></label>
-          <label>Responsável<input disabled={locked} value={record.owner} onChange={(event) => patchRecord({ owner: event.target.value })} /></label>
-          <label>Observações<textarea rows={4} disabled={locked} value={record.notes} onChange={(event) => patchRecord({ notes: event.target.value })} /></label>
-          <label>RHA<select disabled={locked} value={record.rha} onChange={(event) => patchRecord({ rha: event.target.value })}>{['RHA_1','RHA_2','RHA_3','RHA_4'].map((rha,index) => <option key={rha} value={rha}>RHA {['I','II','III','IV'][index]}</option>)}</select></label>
-          <div className="local-gis-custom-fields"><b>Propriedades personalizadas</b><div className="local-gis-inline"><input value={customField} onChange={(event) => setCustomField(event.target.value)} placeholder="Campo" /><input value={customValue} onChange={(event) => setCustomValue(event.target.value)} placeholder="Valor" /><button type="button" onClick={addCustomProperty}>Adicionar</button></div>{Object.entries(record.customProperties).map(([key,value]) => <div key={key} className="local-gis-property"><span>{key}</span><input value={value} onChange={(event) => patchRecord({ customProperties: { ...record.customProperties, [key]: event.target.value } })} /><button type="button" onClick={() => { const next={...record.customProperties}; delete next[key]; patchRecord({customProperties:next}); }}>×</button></div>)}</div>
-          <div className="local-gis-readonly-stats"><span>Área<b>{polygonAreaLabel(record.boundary?.geometry ?? null)}</b></span><span>Versão<b>{record.version}</b></span><span>Atualizado<b>{new Date(record.updatedAt).toLocaleDateString('pt-BR')}</b></span></div>
+          <section className="local-gis-form-section"><span>Identificação</span>
+            <label>Código / ID<input maxLength={80} disabled={locked} value={record.code} onChange={(event) => patchRecord({ code: event.target.value.toUpperCase() })} placeholder="Ex.: PF01" /></label>
+            <label>Nome do local<input maxLength={160} disabled={locked} value={record.name} onChange={(event) => patchRecord({ name: event.target.value })} placeholder="Ex.: Santa Rosa" /></label>
+            <div className="local-gis-form-row"><label>Município<input disabled={locked} value={record.city} onChange={(event) => patchRecord({ city: event.target.value })} /></label><label>UF<select disabled={locked} value={record.uf} onChange={(event) => patchRecord({ uf: event.target.value })}>{['RS','SC','PR','SP','MG','GO','MS','MT','BA','DF','Outro'].map((uf) => <option key={uf}>{uf}</option>)}</select></label></div>
+          </section>
+          <details className="local-gis-progressive-section" open={!recordSaved}><summary>Dados agronômicos e responsáveis</summary>
+            <label>Categoria / tipo de uso<input maxLength={80} disabled={locked} value={record.category} onChange={(event) => patchRecord({ category: event.target.value })} /></label>
+            <label>Responsável<input disabled={locked} value={record.owner} onChange={(event) => patchRecord({ owner: event.target.value })} /></label>
+            <label>RHA<select disabled={locked} value={record.rha} onChange={(event) => patchRecord({ rha: event.target.value })}>{['RHA_1','RHA_2','RHA_3','RHA_4'].map((rha,index) => <option key={rha} value={rha}>RHA {['I','II','III','IV'][index]}</option>)}</select></label>
+            <label>Observações<textarea rows={3} disabled={locked} value={record.notes} onChange={(event) => patchRecord({ notes: event.target.value })} /></label>
+            <div className="local-gis-custom-fields"><b>Propriedades personalizadas</b><div className="local-gis-inline"><input value={customField} onChange={(event) => setCustomField(event.target.value)} placeholder="Campo" /><input value={customValue} onChange={(event) => setCustomValue(event.target.value)} placeholder="Valor" /><button type="button" onClick={addCustomProperty}>Adicionar</button></div>{Object.entries(record.customProperties).map(([key,value]) => <div key={key} className="local-gis-property"><span>{key}</span><input value={value} onChange={(event) => patchRecord({ customProperties: { ...record.customProperties, [key]: event.target.value } })} /><button type="button" onClick={() => { const next={...record.customProperties}; delete next[key]; patchRecord({customProperties:next}); }}>×</button></div>)}</div>
+          </details>
+          <section className="local-gis-geometry-summary"><b>Resumo geométrico</b><div className="local-gis-readonly-stats"><span>Área<b>{polygonAreaLabel(record.boundary?.geometry ?? null)}</b></span><span>Perímetro<b>{perimeterMeters ? perimeterMeters.toLocaleString('pt-BR',{maximumFractionDigits:1}) + ' m' : 'Desenhe ou importe um limite'}</b></span><span>Vértices<b>{record.boundary?.geometry?.type === 'Polygon' ? (record.boundary.geometry.coordinates[0]?.length ?? 1) - 1 : '—'}</b></span></div></section>
           {record.boundary && <button type="button" className="secondary-button" onClick={() => { setTool('pan'); setMessage('Arraste os vértices amarelos para editar o limite.'); }}>Editar vértices no mapa</button>}
         </div>}
-        {tab === 'subareas' && <div className="local-gis-form"><p>Desenhe uma subárea no mapa ou adicione pontos para coleta e infraestrutura.</p><label>Nome da subárea<input value={subAreaName} onChange={(event) => setSubAreaName(event.target.value)} placeholder="Ex.: Talhão norte" /></label><label>Categoria<input value={categoryName} onChange={(event) => setCategoryName(event.target.value)} placeholder="Talhão, coleta, infraestrutura…" /></label><button type="button" disabled={locked} onClick={() => { setTool('subarea'); setPoints([]); setMessage('Clique nos vértices da subárea e conclua o desenho na barra do mapa.'); }}>Desenhar polígono da subárea</button><button type="button" disabled={locked} onClick={() => setTool('marker')}>Adicionar ponto no mapa</button>{record.subAreaLayers.map((layer) => <section className="local-gis-layer-row" key={layer.id}><label><input type="checkbox" checked={layer.visible} onChange={(event) => patchRecord({ subAreaLayers: record.subAreaLayers.map((item) => item.id === layer.id ? {...item,visible:event.target.checked}:item) })} /><b>{layer.name}</b></label><small>{layer.features.length} elemento(s) · {layer.kind}</small></section>)}</div>}
-        {tab === 'history' && <div className="local-gis-form"><p>Registro de mudanças e atividades relacionadas ao local.</p><label>Nova anotação<textarea rows={3} value={historyText} onChange={(event) => setHistoryText(event.target.value)} placeholder="Relate atividade, ocorrência ou observação..." /></label><button type="button" onClick={addHistory}>Adicionar ao histórico</button><div className="local-gis-timeline">{[...record.history].reverse().map((item) => <article key={item.id}><small>{new Date(item.timestamp).toLocaleString('pt-BR')} · {item.action}</small><p>{item.summary}</p></article>)}</div></div>}
+        {tab === 'subareas' && <div className="local-gis-form"><p>Gerencie as camadas internas, subáreas, pontos de coleta e infraestrutura vinculados ao local.</p><label>Nome da subárea<input value={subAreaName} onChange={(event) => setSubAreaName(event.target.value)} placeholder="Ex.: Talhão norte" /></label><label>Categoria<input value={categoryName} onChange={(event) => setCategoryName(event.target.value)} placeholder="Talhão, coleta, infraestrutura…" /></label><button type="button" disabled={locked} onClick={() => { setTool('subarea'); setPoints([]); setMessage('Clique nos vértices da subárea e conclua o desenho na barra do mapa.'); }}>Desenhar polígono da subárea</button><button type="button" disabled={locked} onClick={() => setTool('marker')}>Adicionar ponto no mapa</button>{record.subAreaLayers.map((layer) => <section className="local-gis-layer-row" key={layer.id}><label><input type="checkbox" checked={layer.visible} onChange={(event) => patchRecord({ subAreaLayers: record.subAreaLayers.map((item) => item.id === layer.id ? {...item,visible:event.target.checked}:item) })} /><b>{layer.name}</b></label><small>{layer.features.length} elemento(s) · {layer.kind}</small></section>)}</div>}
+        {tab === 'history' && <div className="local-gis-form"><p>Operações e ocorrências registradas neste local.</p><label>Nova anotação<textarea rows={3} value={historyText} onChange={(event) => setHistoryText(event.target.value)} placeholder="Relate atividade, ocorrência ou observação..." /></label><button type="button" onClick={addHistory}>Adicionar ao histórico</button><div className="local-gis-timeline">{[...record.history].reverse().map((item) => <article key={item.id}><small>{new Date(item.timestamp).toLocaleString('pt-BR')} · {item.action}</small><p>{item.summary}</p></article>)}</div></div>}
         {tab === 'attachments' && <div className="local-gis-form"><p>Arquivos e documentos ficam guardados no armazenamento local deste navegador.</p><label className="local-gis-attach">Adicionar arquivo<input type="file" onChange={(event) => { void addAttachment(event.target.files?.[0]); event.target.value=''; }} /></label>{record.attachments.map((item) => <button type="button" className="local-gis-attachment" key={item.id} onClick={() => void downloadAttachment(item)}><b>{item.name}</b><small>{(item.sizeBytes / 1024 / 1024).toFixed(2)} MB · {new Date(item.uploadedAt).toLocaleDateString('pt-BR')}</small></button>)}</div>}
-        {tab === 'settings' && <div className="local-gis-form"><p>A navegação e as camadas ficam associadas à pasta deste local.</p><label>Camada base<select value={record.baseLayer} onChange={(event) => patchRecord({baseLayer:event.target.value as LocalGISRecord['baseLayer']})}><option value="satellite">Satélite</option><option value="hybrid">Híbrido</option><option value="terrain">Terreno</option><option value="street">Ruas</option></select></label><label>Centro do mapa<input value={record.center[1].toFixed(6) + ', ' + record.center[0].toFixed(6)} onChange={(event) => { const match=event.target.value.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/); if(match) patchRecord({center:[Number(match[2]),Number(match[1])]}); }} /></label><label>Busca de local para área nova<input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Endereço / Lat,Long / UTM" /></label><button type="button" onClick={() => void searchPlace()}>Localizar e centralizar</button><button type="button" onClick={() => record && exportGeoJson(record)}>Exportar GeoJSON</button><button type="button" onClick={() => record && exportKml(record)}>Exportar KML</button></div>}
+        {tab === 'settings' && <div className="local-gis-form"><p>Preferências da navegação e formatos de exportação deste local.</p><label>Camada base<select value={record.baseLayer} onChange={(event) => patchRecord({baseLayer:event.target.value as LocalGISRecord['baseLayer']})}><option value="satellite">Satélite</option><option value="hybrid">Híbrido</option><option value="terrain">Terreno</option><option value="street">Ruas</option></select></label><label>Centro do mapa<input value={record.center[1].toFixed(6) + ', ' + record.center[0].toFixed(6)} onChange={(event) => { const match=event.target.value.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/); if(match) patchRecord({center:[Number(match[2]),Number(match[1])]}); }} /></label><button type="button" onClick={() => record && exportGeoJson(record)}>Exportar GeoJSON</button><button type="button" onClick={() => record && exportKml(record)}>Exportar KML</button></div>}
       </div>
-      {tab !== 'trials' && <footer><label>Resumo da alteração<input value={historyText} onChange={(event) => setHistoryText(event.target.value)} placeholder="Ex.: ajuste de vértice ou cadastro" /></label><button type="button" className="primary-button" disabled={locked || busy} onClick={() => void saveRecord()}>{busy ? 'Salvando…' : 'Salvar local'}</button></footer>}
+      {tab !== 'trials' && <footer className="local-gis-inspector-actions">
+        <button type="button" className="secondary-button" onClick={() => { const saved = records.find((item) => item.id === record.id); if (saved) { setRecord(saved); setMessage('Alterações descartadas.'); } else { setRecord(null); setPanelOpen(false); setPoints([]); setTool('pan'); } }}>Cancelar</button>
+        <button type="button" className="primary-button" disabled={locked || busy} onClick={() => void saveRecord()}>{busy ? 'Salvando…' : recordSaved ? 'Salvar alterações' : 'Salvar Local'}</button>
+      </footer>}
     </aside>}
-    {record && !panelOpen && <button type="button" className="local-gis-open-drawer" onClick={() => setPanelOpen(true)}>Abrir painel do local</button>}
+    {record && !panelOpen && <button type="button" className="local-gis-open-drawer" onClick={() => setPanelOpen(true)}>Abrir Inspector</button>}
+
+    <footer className="local-gis-statusbar" aria-label="Status do mapa">
+      <span><small>Lat/Long</small><b>{statusPoint ? statusPoint[1].toFixed(6) + ', ' + statusPoint[0].toFixed(6) : '—'}</b></span>
+      <span><small>UTM</small><b>{statusUtm ? statusUtm.zone + statusUtm.hemisphere + ' · ' + Math.round(statusUtm.easting).toLocaleString('pt-BR') + ' E / ' + Math.round(statusUtm.northing).toLocaleString('pt-BR') + ' N' : '—'}</b></span>
+      <span className="local-gis-status-scale"><small>Escala</small><i className="local-gis-scale-graphic" aria-hidden="true"></i><b>1:{scaleDenominator.toLocaleString('pt-BR')} · {scaleBarLabel}</b></span>
+      <span><small>Zoom</small><b>{mapZoomLevel.toFixed(1)}</b></span>
+      <span><small>CRS</small><b>{statusUtm ? 'EPSG:' + (statusUtm.hemisphere === 'S' ? '327' : '326') + String(statusUtm.zone).padStart(2, '0') : 'WGS 84'}</b></span>
+    </footer>
   </div>;
 }
