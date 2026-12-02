@@ -160,7 +160,7 @@ function ActiveMap({ record, tool, points, fitToken, onMapPoint, onVertex }: {
     },
   });
   const geometry = record.boundary?.geometry;
-  const rings = geometryPolygons(geometry);
+  const rings = geometryPolygons(geometry ?? null);
   const vertexIcon = useMemo(() => divIcon({ className: 'local-gis-vertex', html: '<span></span>', iconSize: [16, 16], iconAnchor: [8, 8] }), []);
   return <>
     <TileLayer key={record.baseLayer + '-base'} attribution={record.baseLayer === 'street' ? '&copy; OpenStreetMap contributors' : '&copy; Esri'} url={record.baseLayer === 'satellite' || record.baseLayer === 'hybrid' ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}' : record.baseLayer === 'terrain' ? 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png' : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'} />
@@ -282,7 +282,8 @@ export default function LocalGISWorkspace({ harvestId, harvestName, locations, l
       const pointsAndLines = features.filter((feature) => feature.geometry && !['Polygon','MultiPolygon'].includes(feature.geometry.type));
       if (!polygons.length) throw new Error('O arquivo não contém polígonos para usar como limite do local.');
       const geometries = polygons.map((feature) => feature.geometry as LocalGeometry);
-      const combined: LocalGeometry = geometries.length === 1 ? geometries[0] : { type: 'MultiPolygon', coordinates: geometries.flatMap((geometry) => geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates) };
+      const polygonCoordinates = geometries.reduce<Position[][][]>((all, geometry) => { if (geometry.type === 'Polygon') all.push(geometry.coordinates); else all.push(...geometry.coordinates); return all; }, []);
+      const combined: LocalGeometry = geometries.length === 1 ? geometries[0] : { type: 'MultiPolygon', coordinates: polygonCoordinates };
       patchRecord({ boundary: { type: 'Feature', id: record.code || record.id, geometry: combined, properties: { name: record.name, sourceFile: file.name } }, center: [geometryBounds(combined) ? (geometryBounds(combined)![0][1] + geometryBounds(combined)![1][1]) / 2 : record.center[0], geometryBounds(combined) ? (geometryBounds(combined)![0][0] + geometryBounds(combined)![1][0]) / 2 : record.center[1]], subAreaLayers: pointsAndLines.length ? [...record.subAreaLayers, { id: makeId(), name: 'Elementos importados', kind: 'other', visible: true, features: pointsAndLines }] : record.subAreaLayers });
       setMessage(file.name + ' importado. Revise o limite e salve o local.');
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Não foi possível importar o arquivo.'); }
