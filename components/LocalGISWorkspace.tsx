@@ -154,7 +154,15 @@ function ActiveMap({ record, tool, points, fitToken, browserOpen, panelOpen, onM
     if (lastFit.current !== fitToken) {
       lastFit.current = fitToken;
       const bounds = geometryBounds(record.boundary?.geometry ?? null);
-      if (bounds) map.flyToBounds(bounds, { paddingTopLeft: [hudLayout.current.browserOpen ? 292 : 24, 132], paddingBottomRight: [hudLayout.current.panelOpen ? 430 : 24, 44], maxZoom: 19, animate: true, duration: .65 });
+      if (bounds) {
+        const size = map.getSize();
+        const compact = size.x <= 760;
+        const leftPadding = !compact && hudLayout.current.browserOpen ? 292 : 16;
+        const rightPadding = !compact && hudLayout.current.panelOpen ? Math.min(430, Math.max(16, size.x - leftPadding - 180)) : 16;
+        const topPadding = compact ? Math.min(190, size.y * .28) : 132;
+        const bottomPadding = compact && hudLayout.current.panelOpen ? Math.min(360, size.y * .4) : 44;
+        map.flyToBounds(bounds, { paddingTopLeft: [leftPadding, topPadding], paddingBottomRight: [rightPadding, bottomPadding], maxZoom: 19, animate: true, duration: .65 });
+      }
       else map.setView([record.center[1], record.center[0]], record.zoom);
     } else {
       map.setView([record.center[1], record.center[0]], record.zoom);
