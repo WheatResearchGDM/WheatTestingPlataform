@@ -37,3 +37,7 @@ pnpm start
 - `components/`: mapa da rede e editor georreferenciado dos croquis;
 - `public/`: imagens e modelos de planilhas;
 - `powerbi/`: consultas, medidas e tema de apoio ao dashboard.
+
+## Cadastro e gerenciamento GIS de locais
+
+A plataforma inclui um ambiente cartográfico para cadastrar e gerenciar locais por safra, desenhar ou editar perímetros e subáreas, importar GeoJSON/KML/KMZ/shapefile compactado, medir geometria e guardar anexos e histórico localmente no navegador.
