@@ -14,9 +14,10 @@ type Props = {
   harvestId: string; harvestName: string; locations: NetworkLocation[]; locked: boolean;
   onExit: () => void;
   onUpsertLocation: (input: { code: string; name: string; city: string; uf: string; region: string; lat: number; lng: number }) => void;
+  renderTrialManagement?: (locationId: string) => React.ReactNode;
 };
 type Tool = 'pan' | 'boundary' | 'subarea' | 'marker' | 'measure';
-type PanelTab = 'overview' | 'subareas' | 'history' | 'attachments' | 'settings';
+type PanelTab = 'overview' | 'trials' | 'subareas' | 'history' | 'attachments' | 'settings';
 
 function leafletPositions(points: Position[]) { return points.map(([lng, lat]) => [lat, lng] as [number, number]); }
 function geometryPolygons(geometry: LocalGeometry | null): Position[][][] {
@@ -181,7 +182,7 @@ function ActiveMap({ record, tool, points, fitToken, onMapPoint, onVertex }: {
     {points.map((point, index) => <CircleMarker key={'temp-' + index} center={[point[1], point[0]]} radius={5} pathOptions={{ color: '#fff', weight: 2, fillColor: '#f2c14e', fillOpacity: 1 }} />)}
   </>;
 }
-export default function LocalGISWorkspace({ harvestId, harvestName, locations, locked, onExit, onUpsertLocation }: Props) {
+export default function LocalGISWorkspace({ harvestId, harvestName, locations, locked, onExit, onUpsertLocation, renderTrialManagement }: Props) {
   const [records, setRecords] = useState<LocalGISRecord[]>([]);
   const [record, setRecord] = useState<LocalGISRecord | null>(null);
   const [tool, setTool] = useState<Tool>('pan');
@@ -338,8 +339,9 @@ export default function LocalGISWorkspace({ harvestId, harvestName, locations, l
     </section>
     {record && panelOpen && <aside className="local-gis-drawer">
       <header><div><small>{panelLabel}</small><h2>{record.name || 'Novo local'}</h2></div><button type="button" onClick={() => setPanelOpen(false)} aria-label="Recolher painel">×</button></header>
-      <nav aria-label="Seções do local">{([['overview','Visão geral'],['subareas','Subáreas'],['history','Atividades'],['attachments','Anexos'],['settings','Configurações']] as Array<[PanelTab,string]>).map(([key,label]) => <button type="button" key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>{label}</button>)}</nav>
+      <nav aria-label="Seções do local">{([['overview','Visão geral'],['trials','Ensaios e parcelas'],['subareas','Subáreas'],['history','Atividades'],['attachments','Anexos'],['settings','Configurações']] as Array<[PanelTab,string]>).map(([key,label]) => <button type="button" key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>{label}</button>)}</nav>
       <div className="local-gis-drawer-body">
+        {tab === 'trials' && (locations.some((location) => location.id === record.code) && renderTrialManagement ? renderTrialManagement(record.code) : <div className="local-gis-trial-gate"><b>Salve o local GIS para abrir o cadastro de ensaios.</b><p>Depois de salvar o perímetro e os dados do local, este painel libera o fluxo de croqui Excel, faixas, PlotIDs e parcelas.</p><button type="button" className="primary-button" onClick={() => setTab('overview')}>Voltar aos dados do local</button></div>)}
         {tab === 'overview' && <div className="local-gis-form">
           <label>Código / ID<input maxLength={80} disabled={locked} value={record.code} onChange={(event) => patchRecord({ code: event.target.value.toUpperCase() })} placeholder="Ex.: PF01" /></label>
           <label>Nome do local<input maxLength={160} disabled={locked} value={record.name} onChange={(event) => patchRecord({ name: event.target.value })} /></label>
@@ -358,7 +360,7 @@ export default function LocalGISWorkspace({ harvestId, harvestName, locations, l
         {tab === 'attachments' && <div className="local-gis-form"><p>Arquivos e documentos ficam guardados no armazenamento local deste navegador.</p><label className="local-gis-attach">Adicionar arquivo<input type="file" onChange={(event) => { void addAttachment(event.target.files?.[0]); event.target.value=''; }} /></label>{record.attachments.map((item) => <button type="button" className="local-gis-attachment" key={item.id} onClick={() => void downloadAttachment(item)}><b>{item.name}</b><small>{(item.sizeBytes / 1024 / 1024).toFixed(2)} MB · {new Date(item.uploadedAt).toLocaleDateString('pt-BR')}</small></button>)}</div>}
         {tab === 'settings' && <div className="local-gis-form"><p>A navegação e as camadas ficam associadas à pasta deste local.</p><label>Camada base<select value={record.baseLayer} onChange={(event) => patchRecord({baseLayer:event.target.value as LocalGISRecord['baseLayer']})}><option value="satellite">Satélite</option><option value="hybrid">Híbrido</option><option value="terrain">Terreno</option><option value="street">Ruas</option></select></label><label>Centro do mapa<input value={record.center[1].toFixed(6) + ', ' + record.center[0].toFixed(6)} onChange={(event) => { const match=event.target.value.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/); if(match) patchRecord({center:[Number(match[2]),Number(match[1])]}); }} /></label><label>Busca de local para área nova<input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Endereço / Lat,Long / UTM" /></label><button type="button" onClick={() => void searchPlace()}>Localizar e centralizar</button><button type="button" onClick={() => record && exportGeoJson(record)}>Exportar GeoJSON</button><button type="button" onClick={() => record && exportKml(record)}>Exportar KML</button></div>}
       </div>
-      <footer><label>Resumo da alteração<input value={historyText} onChange={(event) => setHistoryText(event.target.value)} placeholder="Ex.: ajuste de vértice ou cadastro" /></label><button type="button" className="primary-button" disabled={locked || busy} onClick={() => void saveRecord()}>{busy ? 'Salvando…' : 'Salvar local'}</button></footer>
+      {tab !== 'trials' && <footer><label>Resumo da alteração<input value={historyText} onChange={(event) => setHistoryText(event.target.value)} placeholder="Ex.: ajuste de vértice ou cadastro" /></label><button type="button" className="primary-button" disabled={locked || busy} onClick={() => void saveRecord()}>{busy ? 'Salvando…' : 'Salvar local'}</button></footer>}
     </aside>}
     {record && !panelOpen && <button type="button" className="local-gis-open-drawer" onClick={() => setPanelOpen(true)}>Abrir painel do local</button>}
   </div>;
