@@ -197,7 +197,6 @@ export default function LocalGISWorkspace({ harvestId, harvestName, locations, l
   const [busy, setBusy] = useState(false);
   const [panelOpen, setPanelOpen] = useState(true);
   const [fitToken, setFitToken] = useState(0);
-  const currentGeometry = record?.boundary?.geometry ?? null;
   useEffect(() => { void listLocalGIS(harvestId).then((items) => setRecords(items as LocalGISRecord[])).catch((error) => setMessage(error instanceof Error ? error.message : 'Falha ao carregar locais GIS.')); }, [harvestId]);
   const knownCodes = useMemo(() => new Set(records.map((item) => item.code.toUpperCase())), [records]);
 
