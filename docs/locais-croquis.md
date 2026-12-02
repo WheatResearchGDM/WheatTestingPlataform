@@ -20,7 +20,7 @@ stateDiagram-v2
 | EXPLORE | Árvore de locais, croquis e ensaios, até 280 px | Sem Inspector |
 | CREATE_LOCATION | Livre | Cadastro, até 380 px |
 | MANAGE_LOCATION | Livre | Visão Geral e GPS, Ensaios e Croquis, Operações e Agenda, Camadas, até 400 px |
-| ALLOCATE_TRIAL_MAP | Área de visualização do editor | Controles da alocação, até 400 px |
+| ALLOCATE_TRIAL_MAP | Mapa do croqui em tela cheia | Controles da alocação, até 400 px |
 
 A projeção do estado dá prioridade à alocação. Nesse estado, o editor substitui o shell de navegação por inteiro. Nos outros estados, os slots de busca e ferramentas usam CSS Grid. O mapa GIS é ancorado na viewport. O editor de alocação tem seu próprio canvas e abre com o perímetro do local quando disponível. O botão de fechar respeita rascunhos de croqui. Salvar confirma o vínculo e mantém aberta a edição para verificações ou ajustes.
 
@@ -115,7 +115,7 @@ No armazenamento atual, `LocalGISRecord` guarda o limite, `LayoutSnapshot` guard
 - As abas tabulares visíveis têm `PlotID`, `ROW` (ou `Linha`) e `COL` (ou `Coluna`). `Ensaio` ou `Layer` substitui o nome da aba. Campos adicionais incluem `Genótipo`, `Tratamento`, `Bloco`, `Pedigree`, `Comprimento` e `Largura` em metros. Use células de grade únicas no arquivo inteiro e um par de dimensões por croqui. Folhas em grade continuam disponíveis no fluxo legado.
 - Para importar uma agenda, use uma aba chamada `Cronograma`, `Condução`, `Agenda` ou `Schedule`, com cabeçalho na primeira linha. Campos: `Atividade`, `Início`, `Fim`, `Ensaio`, `Estádio` e `TarefaID`. `Atividade` e `Início` são obrigatórios. Datas podem ser células de data do Excel, ISO ou DD/MM/AAAA. Fim vazio usa início. Ensaio vazio aplica a demanda a todos os ensaios do croqui. Use TarefaID estável em reimportações, especialmente quando repetir a atividade. Sem cronograma explícito, a agenda padrão segue as atividades configuradas.
 - A confirmação gera anéis GeoJSON em longitude/latitude, mantém os metadados de grade e valida o perímetro quando cadastrado. O cálculo de troca metro/grau é local e usa a aproximação já existente do editor. Locais legados sem perímetro continuam editáveis.
-- Demandas importadas incluem o centro das parcelas do ensaio. O planejador de rotas já existente otimiza paradas por local. O botão de rota do dia semeia sua seleção para a safra e a data da sessão atual.
+- Demandas importadas incluem o centro das parcelas do ensaio. O planejador de rotas otimiza paradas por local e pelos ensaios com demanda aberta para o dia. O centro do ensaio pode ficar dentro do talhão, então use o acesso do local para navegação veicular quando necessário. O botão de rota do dia semeia sua seleção para a safra e a data da sessão atual.
 - O Registro de Campo carrega PlotIDs do croqui salvo para o ensaio selecionado e guarda o vínculo junto da atividade e de suas fotos. A seleção de parcela é opcional. O botão Vincular posição GPS grava uma coordenada compartilhada pelo registro e seus anexos. Múltiplos alvos na mesma coleta ficam para a migração do serviço de registros.
 - Ortomosaico e NDVI aceitam camadas XYZ HTTPS e opacidade. GeoTIFF bruto precisa ser publicado em mosaicos XYZ antes de usar a camada.
 
