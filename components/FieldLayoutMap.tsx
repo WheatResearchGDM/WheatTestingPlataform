@@ -72,7 +72,17 @@ function FitLayoutBounds({ positions, token }: { positions: [number, number][][]
   useEffect(() => {
     if (!token || fittedToken.current === token || !positions.length) return;
     fittedToken.current = token;
-    map.fitBounds(positions.flat(), { padding: [28, 28], maxZoom: 19 });
+    const shell = map.getContainer().closest('.local-gis-allocation-shell');
+    const inspector = shell?.querySelector('.layout-workspace > aside');
+    const header = shell?.querySelector('.layout-dialog > header');
+    const footer = shell?.querySelector('.layout-save-toolbar');
+    const compact = map.getSize().x <= 760;
+    const right = !compact && inspector ? inspector.getBoundingClientRect().width : 0;
+    const bottom = (footer?.getBoundingClientRect().height ?? 0) + (compact ? inspector?.getBoundingClientRect().height ?? 0 : 0);
+    map.fitBounds(positions.flat(), {
+      paddingTopLeft: [28, 28 + (header?.getBoundingClientRect().height ?? 0)],
+      paddingBottomRight: [28 + right, 28 + bottom], maxZoom: 19,
+    });
   }, [map, positions, token]);
   return null;
 }

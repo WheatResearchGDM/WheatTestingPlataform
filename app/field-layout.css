@@ -100,3 +100,18 @@
   .local-gis-allocation-shell .layout-workspace { grid-template:"map" minmax(120px,1fr) "inspector" minmax(0,42%) / minmax(0,1fr); }
   .local-gis-allocation-shell .layout-workspace > aside { border-left:0; border-top:1px solid #d9dfd8; }
 }
+
+.local-gis-allocation-shell .layout-dialog { isolation:isolate; }
+.local-gis-allocation-shell .layout-dialog > header,
+.local-gis-allocation-shell .layout-save-toolbar { position:relative; z-index:402; }
+.local-gis-allocation-shell .layout-workspace { position:static; }
+.local-gis-allocation-shell .layout-workspace > .layout-map { position:absolute; inset:0; z-index:0; }
+.local-gis-allocation-shell .leaflet-top { top:74px; }
+.local-gis-allocation-shell .leaflet-bottom { bottom:105px; }
+.local-gis-allocation-shell .layout-map-hint { left:12px; bottom:112px; transform:none; width:max-content; max-width:min(65vw,530px); }
+.local-gis-allocation-shell .layout-zoom-indicator { top:74px; right:416px; }
+@media (max-width:760px) {
+  .local-gis-allocation-shell .leaflet-bottom { bottom:0; }
+  .local-gis-allocation-shell .layout-map-hint { display:none; }
+  .local-gis-allocation-shell .layout-zoom-indicator { right:12px; }
+}
