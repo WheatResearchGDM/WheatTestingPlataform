@@ -122,20 +122,27 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
     void (async () => {
       setStorageInitializing(true);
       try {
-        let layouts = await readMapCatalog<LayoutSnapshot[]>(harvestId, location.id);
-        if (!layouts) {
-          const stored = parseLayout<LayoutSnapshot[]>(localStorage.getItem(catalogKey) ?? '[]');
-          if (stored.some((snapshot) => Array.isArray(snapshot.plots) && snapshot.plots.length)) layouts = stored;
-          else {
-            const legacy = parseLayout<LayoutSnapshot | null>(localStorage.getItem(legacyStorageKey) ?? 'null');
-            layouts = legacy ? [{ ...legacy, metadata: { city: legacy.metadata?.city ?? location.city, areaType: legacy.metadata?.areaType ?? 'Ensaios', plannedSowingDate: legacy.metadata?.plannedSowingDate ?? '', detectionThreshold: legacy.metadata?.detectionThreshold ?? 1, mapId: 'mapa-1', mapName: legacy.metadata?.mapName ?? 'Mapa principal' } }] : [];
-          }
-          if (layouts.length) {
-            const usage = await writeMapCatalog(harvestId, location.id, layouts);
-            localStorage.setItem(catalogKey, stringifyLayout(mapCatalogIndex(layouts)));
-            localStorage.removeItem(legacyStorageKey);
-            if (current) setMapUsage(usage);
-          }
+        const indexedLayouts = await readMapCatalog<LayoutSnapshot[]>(harvestId, location.id);
+        const localCatalog = parseLayout<LayoutSnapshot[]>(localStorage.getItem(catalogKey) ?? '[]');
+        const localComplete = localCatalog.filter((snapshot) => Array.isArray(snapshot.plots) && snapshot.plots.length);
+        const legacy = parseLayout<LayoutSnapshot | null>(localStorage.getItem(legacyStorageKey) ?? 'null');
+        const legacyLayouts = legacy ? [{ ...legacy, metadata: { city: legacy.metadata?.city ?? location.city, areaType: legacy.metadata?.areaType ?? 'Ensaios', plannedSowingDate: legacy.metadata?.plannedSowingDate ?? '', detectionThreshold: legacy.metadata?.detectionThreshold ?? 1, mapId: 'mapa-1', mapName: legacy.metadata?.mapName ?? 'Mapa principal' } }] : [];
+        // IndexedDB is authoritative when it has the full snapshot. Older local indexes may still
+        // contain the only copy of the parcel geometry, so use them to fill missing maps.
+        const merged = new Map<string, LayoutSnapshot>();
+        [...localComplete, ...legacyLayouts, ...(indexedLayouts ?? [])].forEach((snapshot) => {
+          const id = snapshot.metadata?.mapId ?? 'mapa-1';
+          const previous = merged.get(id);
+          const hasPlots = Array.isArray(snapshot.plots) && snapshot.plots.length > 0;
+          const previousHasPlots = Array.isArray(previous?.plots) && Boolean(previous?.plots?.length);
+          if (!previous || hasPlots || !previousHasPlots) merged.set(id, snapshot);
+        });
+        let layouts = [...merged.values()];
+        if (!(indexedLayouts?.length) && layouts.length) {
+          const usage = await writeMapCatalog(harvestId, location.id, layouts);
+          try { localStorage.setItem(catalogKey, stringifyLayout(mapCatalogIndex(layouts))); } catch { /* IndexedDB remains the durable copy. */ }
+          localStorage.removeItem(legacyStorageKey);
+          if (current) setMapUsage(usage);
         }
         if (!current) return;
         const available = layouts ?? [];
