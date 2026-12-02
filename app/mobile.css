@@ -95,8 +95,6 @@
   .route-location-picker { grid-template-columns: minmax(0,1fr); }
   .route-summary { gap: 12px; flex-direction: column; align-items: stretch; }
   .route-summary > a { display: block; text-align: center; background: rgba(255,255,255,.12); padding: 12px; border-radius: 12px; }
-  .mobile-location-strip { display: flex; overflow-x: auto; gap: 8px; padding-bottom: 12px; }
-  .mobile-location-strip > button { min-width: 130px; }
   .map-layout { display: flex; flex-direction: column; }
   .network-map-column, .location-panel { width: 100%; min-width: 0; }
   .map-full .leaflet-map { height: 360px !important; min-height: 360px !important; }

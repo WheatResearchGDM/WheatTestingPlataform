@@ -17,7 +17,7 @@ stateDiagram-v2
 - **Dashboard Safra** mostra os cinco indicadores, qualidade por local e ensaio, ocorrências e mural. Selecione um local para abrir o GIS, iniciar sua navegação ou baixar o mestre.
 - **Mapa & Locais** tem o mapa de fundo e um só inspetor. Em exploração aparece a árvore de locais. Escolher um local substitui a árvore pelas ferramentas do local. Alocar substitui o inspetor de gestão pelo editor. Depois de salvar, o botão **Planejar manejos e visitas** abre a aba operacional no mesmo painel.
 - **Calendário & Rotas** usa as demandas do mesmo snapshot da safra. A rota do dia oferece paradas nos locais e nos ensaios com destino e demanda aberta.
-- **Registro de Campo** registra a execução, as avaliações por ensaio ou parcela e as evidências. Manutenções do cadastro, análises complementares e outros módulos ficam no menu secundário.
+- **Registro de Campo** registra a execução, as avaliações por ensaio ou parcela e as evidências. Configurações e consultas complementares ficam no menu secundário.
 
 | Tela | Barra superior | Área principal | Painel lateral contextual |
 | --- | --- | --- | --- |
@@ -36,6 +36,7 @@ stateDiagram-v2
 | 02_Ensaios_Meta | EnsaioID, MapaID, nome, categoria, parcelas, datas, responsável e status | Visão consolidada dos ensaios |
 | 03_Planejamento_Manejos_Visitas | TarefaID, MapaID, EnsaioID, Escopo, Atividade, Fluxo, Início, Fim, Status, responsável e destino | Importar planejamento e exportar execução |
 | 04_Reportes_Qualidade | RegistroID, vínculo, nota, CV, estande, descartes, severidade, PlotIDs, relato e evidências referenciadas | Exportar registros da plataforma |
+| 06_Historico_Parcelas | MapaID, chave da célula, PlotID, evento, origem e valores associados | Exportar histórico e ocorrências do croqui |
 | 05_Comentarios_Equipe | RegistroID, EnsaioID opcional, data, equipe, autor, tipo e comentário | Exportar mural da plataforma |
 
 O nome da aba 04 usa a versão abreviada para respeitar o limite de nomes do Excel. O workbook é exportado como `Mapa_<LocalID>.xlsx` com todos os croquis do local. Para reimportar um mestre com múltiplos mapas, abra o croqui correspondente e carregue o mesmo arquivo. A operação atualiza as parcelas e o planejamento daquele croqui, além das demandas de escopo local. A aba de reportes e a do mural são saídas de consulta. Um XLSX editado fora da plataforma não sobrescreve reportes, comentários ou conclusões gravados. O upload não executa migração em lote, e o usuário confirma o posicionamento no GIS.

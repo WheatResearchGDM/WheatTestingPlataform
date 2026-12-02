@@ -48,7 +48,7 @@ button:disabled { cursor: not-allowed; }
 .content h3 { font-size: 18px !important; }
 .content :where(small, .eyebrow), .program-breadcrumb { font-size: 12px !important; font-weight: 450; letter-spacing: .01em; line-height: 1.5; }
 .content .eyebrow { font-weight: 550; letter-spacing: .08em; }
-.content .card, .profile-card { border: 1px solid var(--ui-border); border-radius: 22px; box-shadow: var(--ui-shadow); background: var(--ui-surface); color: var(--ui-text); }
+.content .card{ border: 1px solid var(--ui-border); border-radius: 22px; box-shadow: var(--ui-shadow); background: var(--ui-surface); color: var(--ui-text); }
 .page-head { align-items: center; gap: 24px; margin-bottom: 28px; }
 .page-head p { max-width: 780px; color: var(--ui-muted); }
 .app-header { background: var(--ui-bg); border-bottom: 1px solid var(--ui-border); box-shadow: none; }
@@ -78,14 +78,10 @@ button:disabled { cursor: not-allowed; }
 .program-hierarchy button.active { color: var(--ui-accent); background: var(--ui-accent-soft); border-color: transparent; }
 .program-hierarchy > div { border-color: var(--ui-border); }
 .program-breadcrumb { color: var(--ui-muted); }
-.macro-kpis > .card { min-height: 180px; padding: 26px; }
-.macro-kpis strong { color: var(--ui-accent); font-size: 40px; font-weight: 500; letter-spacing: -.04em; }
-.macro-activity-summary { gap: 28px; padding: 24px; }
-.macro-localities { padding: 26px; }
-.macro-localities th, .climate-sheet th { font-weight: 550; }
-.macro-trial-quality, .route-stops article { background: var(--ui-surface-soft); border-color: var(--ui-border); border-radius: 16px; }
+ .climate-sheet th{ font-weight: 550; }
+ .route-stops article{ background: var(--ui-surface-soft); border-color: var(--ui-border); border-radius: 16px; }
 .quality-indicator-chips span { background: var(--ui-surface); }
-.quality-indicator-chips, .macro-trial-quality p { color: var(--ui-text); }
+.quality-indicator-chips{ color: var(--ui-text); }
 .climate-sheet thead { background: var(--ui-surface-soft); color: var(--ui-text); }
 .climate-sheet tbody th { background: var(--ui-surface); }
 .content .climate-sheet table *, .content .calendar-event, .content .calendar-event *, .content .calendar-weekdays *, .content .mobile-planning-list * { font-size: 16px !important; }
@@ -119,9 +115,9 @@ button:disabled { cursor: not-allowed; }
 .ai-panel footer { color: var(--ui-muted); font-size: 11px; line-height: 1.5; text-align: center; }
 .ai-highlight { outline: 3px solid var(--ui-focus) !important; outline-offset: 5px; animation: ai-highlight-pulse 1.2s ease-in-out 3; }
 @keyframes ai-highlight-pulse { 50% { box-shadow: 0 0 0 9px rgba(72, 123, 221, .13); } }
-:root[data-theme='dark'] .content :where(.visit-focus, .locked-establishment, .weather-week, .weather-week-days article, .program-assignment, .form-card, .visit-header, .adverse-report, .disease-grid, .route-settings, .calendar-day, .location-panel, .map-weather-panel, .map-weather-history > span, .weather-history-sources article) { background: var(--ui-surface); color: var(--ui-text); border-color: var(--ui-border); }
+:root[data-theme='dark'] .content :where(.visit-focus, .locked-establishment, .weather-week, .weather-week-days article, .program-assignment, .form-card, .visit-header, .adverse-report, .disease-grid, .route-settings, .calendar-day, .location-panel, .weather-history-sources article){ background: var(--ui-surface); color: var(--ui-text); border-color: var(--ui-border); }
 @media (min-width: 1280px) { body:has(.ai-panel.is-open) .app-main { margin-right: 438px; transition: margin-right .22s ease; } }
-@media (max-width: 760px) { .content { padding: 22px 14px 100px; }.ai-panel { inset: 12px 12px 12px auto; width: calc(100vw - 24px); padding: 18px; }.ai-launcher { right: 18px; bottom: 18px; }.macro-kpis strong { font-size: 34px; } }
+@media (max-width: 760px) { .content { padding: 22px 14px 100px; }.ai-panel { inset: 12px 12px 12px auto; width: calc(100vw - 24px); padding: 18px; }.ai-launcher { right: 18px; bottom: 18px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
 
 .login-title { display:flex; align-items:center; gap:24px; }
