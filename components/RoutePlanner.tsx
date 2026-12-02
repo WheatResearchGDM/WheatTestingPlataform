@@ -10,14 +10,14 @@ type Plan = { id: string; trialId: string; locationId?: string; areaCategory?: s
 const minutesText = (minutes: number) => `${Math.floor(minutes / 60)}h ${Math.round(minutes % 60)}min`;
 const clockText = (minutes: number) => `${String(Math.floor(minutes / 60) % 24).padStart(2, '0')}:${String(Math.floor(minutes % 60)).padStart(2, '0')}${minutes >= 1440 ? ` (+${Math.floor(minutes / 1440)} dia)` : ''}`;
 
-export default function RoutePlanner({ locations, trials, schedule, weather }: { locations: Location[]; trials: Trial[]; schedule: Plan[]; weather: LocationWeather[] }) {
+export default function RoutePlanner({ locations, trials, schedule, weather, dailyStops = [] }: { dailyStops?: string[]; locations: Location[]; trials: Trial[]; schedule: Plan[]; weather: LocationWeather[] }) {
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
   const offset = (days: number) => { const date = new Date(`${today}T12:00:00`); date.setDate(date.getDate() + days); return date.toISOString().slice(0, 10); };
   const weeklyPlans = schedule.filter((plan) => plan.status !== 'Concluído' && plan.start >= offset(-5) && plan.start <= offset(5));
   const planLocation = (plan: Plan) => plan.locationId ?? trials.find((trial) => trial.id === plan.trialId)?.locationId;
-  const [mode, setMode] = useState<'week' | 'extra'>('week');
+  const [mode, setMode] = useState<'week' | 'extra'>(dailyStops.length ? 'extra' : 'week');
   const [selected, setSelected] = useState<string[]>(() => [...new Set(weeklyPlans.map(planLocation).filter(Boolean))] as string[]);
-  const [extraSelected, setExtraSelected] = useState<string[]>([]);
+  const [extraSelected, setExtraSelected] = useState<string[]>(dailyStops);
   const [originId, setOriginId] = useState(locations[0]?.id ?? '');
   const [liveOrigin, setLiveOrigin] = useState<{ lat: number; lng: number } | null>(null);
   const [geoError, setGeoError] = useState('');

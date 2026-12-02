@@ -12,6 +12,7 @@ export type LocalGISRecord = {
   schemaVersion: 1; id: string; harvestId: string; code: string; name: string; city: string; uf: string;
   category: string; owner: string; rha: string; notes: string; customProperties: Record<string, string>;
   boundary: LocalFeature | null; subAreaLayers: LocalLayer[]; attachments: LocalAttachment[];
+  rasters?: Partial<Record<'orthomosaic' | 'ndvi', { url: string; opacity: number; visible: boolean }>>;
   history: LocalHistoryEvent[]; baseLayer: 'satellite' | 'hybrid' | 'terrain' | 'street';
   center: Position; zoom: number; createdAt: string; updatedAt: string; version: number;
 };
