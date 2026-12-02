@@ -3,9 +3,9 @@ import type { LayoutPlot, TrialAllocation, WorkbookTask } from '../domain/layout
 import { spreadsheetText } from './plantingImport';
 
 const token = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
-const isSchedule = (sheet: Worksheet) => /^(cronograma|conducao|agenda|schedule)/.test(token(sheet.name));
+const isSchedule = (sheet: Worksheet) => /^(cronograma|conducao|agenda|schedule|03planejamentomanejosvisitas)/.test(token(sheet.name));
 
-export function readExperimentalWorkbook(workbook: Workbook) {
+export function readExperimentalWorkbook(workbook: Workbook, selection?: { mapId: string; locationId: string; harvestId: string; hasSavedMap?: boolean }) {
   const plots: LayoutPlot[] = [];
   const groups = new Map<string, TrialAllocation>();
   const cells = new Set<string>();
@@ -13,7 +13,26 @@ export function readExperimentalWorkbook(workbook: Workbook) {
   const taskKeys = new Set<string>();
   let dimensions: { length: number; width: number } | undefined;
   const sheets = workbook.worksheets.filter((sheet) => sheet.state === 'visible');
-  const tables = sheets.filter((sheet) => !isSchedule(sheet)).flatMap((sheet) => {
+  const master = sheets.find((sheet) => token(sheet.name) === '01croquiparcelas');
+  const contract = workbook.getWorksheet('00_Local_Contrato');
+  if (contract && selection) {
+    const row = contract.getRow(2);
+    if (spreadsheetText(row.getCell(2)) !== selection.harvestId || spreadsheetText(row.getCell(3)) !== selection.locationId) {
+      throw new Error('O XLSX mestre pertence a outro local ou safra.');
+    }
+  }
+  let sourceMapId = '';
+  if (master) {
+    let mapColumn: number | undefined;
+    master.getRow(1).eachCell((cell, col) => { if (token(spreadsheetText(cell)) === 'mapaid') mapColumn = col; });
+    const ids = new Set<string>();
+    if (mapColumn) master.eachRow((row, index) => { if (index > 1) { const id = spreadsheetText(row.getCell(mapColumn!)); if (id) ids.add(id); } });
+    if (selection && ids.has(selection.mapId)) sourceMapId = selection.mapId;
+    else if (ids.size && selection?.hasSavedMap) throw new Error('Este XLSX mestre não contém dados do croqui aberto.');
+    else if (ids.size === 1) sourceMapId = [...ids][0];
+    else if (ids.size > 1) throw new Error('Abra o croqui correspondente antes de importar o XLSX mestre com vários mapas.');
+  }
+  const tables = (master ? [master] : sheets).filter((sheet) => !isSchedule(sheet)).flatMap((sheet) => {
     for (let index = 1; index <= Math.min(sheet.rowCount, 20); index++) {
       const columns = new Map<string, number>();
       sheet.getRow(index).eachCell((cell, col) => columns.set(token(spreadsheetText(cell)), col));
@@ -28,6 +47,7 @@ export function readExperimentalWorkbook(workbook: Workbook) {
         const col = keys.map((key) => columns.get(key)).find((value) => value !== undefined);
         return col ? spreadsheetText(row.getCell(col)) : '';
       };
+      if (sourceMapId && get('mapaid') !== sourceMapId) return;
       const plotId = get('plotid');
       if (!plotId) return;
       const r = Number(get('row', 'linha')), c = Number(get('col', 'column', 'coluna'));
@@ -37,7 +57,7 @@ export function readExperimentalWorkbook(workbook: Workbook) {
       if (plots.length >= 50000) throw new Error('Divida o arquivo em mapas de até 50.000 parcelas.');
       cells.add(cellKey);
       const name = get('ensaio', 'layer', 'trial') || sheet.name;
-      const id = 'xlsx-' + encodeURIComponent(name.toLocaleLowerCase('pt-BR'));
+      const id = (master && get('alocacaoid')) || 'xlsx-' + encodeURIComponent(name.toLocaleLowerCase('pt-BR'));
       const length = get('comprimento', 'comprimentom', 'length'), width = get('largura', 'larguram', 'width');
       if (length || width) {
         const size = { length: Number(length.replace(',', '.')), width: Number(width.replace(',', '.')) };
@@ -65,6 +85,8 @@ export function readExperimentalWorkbook(workbook: Workbook) {
     sheet.eachRow((row, index) => {
       if (index === 1) return;
       const get = (key: string) => cols.has(key) ? spreadsheetText(row.getCell(cols.get(key)!)) : '';
+      const locationScope = Boolean(master && get('escopo') === 'location');
+      if (master && !locationScope && sourceMapId && get('mapaid') !== sourceMapId) return;
       const name = get('atividade');
       if (!name) return;
       const start = readDate(get('inicio')), end = readDate(get('fim') || start);
@@ -73,8 +95,13 @@ export function readExperimentalWorkbook(workbook: Workbook) {
       const key = get('tarefaid') || [trialName, name].map(token).join(':');
       if (taskKeys.has(key)) throw new Error('Informe um TarefaID único para atividades repetidas em ' + sheet.name + '.');
       taskKeys.add(key);
-      workbookTasks.push({ key, trialName, name, stage: get('estadio') || name, start, end });
+      const flux = get('fluxo');
+      workbookTasks.push({ key, trialName, name, stage: get('estadio') || name, start, end,
+        ...(master && get('tarefaid') ? { existingPlanId: get('tarefaid') } : {}),
+        ...(master ? { scope: locationScope ? 'location' : 'trial', owner: get('responsavel'), notes: get('observacoes'), stream: flux === 'field' || flux === 'operational' ? flux : undefined } : {}),
+      });
     });
   }
+  if (master && !plots.length) throw new Error('A planilha mestre não contém parcelas para este croqui.');
   return { plots, allocations: [...groups.values()], workbookTasks, dimensions, gridSheets: sheets.filter((sheet) => !isSchedule(sheet)) };
 }

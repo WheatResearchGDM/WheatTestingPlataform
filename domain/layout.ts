@@ -15,7 +15,7 @@ export type LayoutSettings = { generatedFromList?: boolean; widthHorizontal?: bo
 
 export type AreaMetadata = { city: string; areaType: string; plannedSowingDate: string; detectionThreshold: number; mapId?: string; mapName?: string };
 
-export type WorkbookTask = { key: string; trialName: string; name: string; stage: string; start: string; end: string };
+export type WorkbookTask = { scope?: 'location' | 'trial'; existingPlanId?: string; owner?: string; notes?: string; stream?: 'field' | 'operational'; key: string; trialName: string; name: string; stage: string; start: string; end: string };
 
 export type LayoutSnapshot = { plots: LayoutPlot[] | null; fileName: string; savedAt: string; settings?: Partial<LayoutSettings>; allocations?: TrialAllocation[]; plotIssues?: Record<string, PlotIssue>; plotHistory?: Record<string, PlotHistoryEntry[]>; workbookTasks?: WorkbookTask[]; activityTemplates?: ActivityTemplate[]; metadata?: AreaMetadata };
 
