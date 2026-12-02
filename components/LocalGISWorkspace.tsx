@@ -14,9 +14,10 @@ type Props = {
   harvestId: string; harvestName: string; locations: NetworkLocation[]; locked: boolean;
   onExit: () => void;
   onUpsertLocation: (input: { code: string; name: string; city: string; uf: string; region: string; lat: number; lng: number }) => void;
+  renderTrialManagement?: (locationId: string) => React.ReactNode;
 };
 type Tool = 'pan' | 'boundary' | 'subarea' | 'marker' | 'measure';
-type PanelTab = 'overview' | 'subareas' | 'history' | 'attachments' | 'settings';
+type PanelTab = 'overview' | 'trials' | 'subareas' | 'history' | 'attachments' | 'settings';
 
 function leafletPositions(points: Position[]) { return points.map(([lng, lat]) => [lat, lng] as [number, number]); }
 function geometryPolygons(geometry: LocalGeometry | null): Position[][][] {
@@ -181,7 +182,7 @@ function ActiveMap({ record, tool, points, fitToken, onMapPoint, onVertex }: {
     {points.map((point, index) => <CircleMarker key={'temp-' + index} center={[point[1], point[0]]} radius={5} pathOptions={{ color: '#fff', weight: 2, fillColor: '#f2c14e', fillOpacity: 1 }} />)}
   </>;
 }
-export default function LocalGISWorkspace({ harvestId, harvestName, locations, locked, onExit, onUpsertLocation }: Props) {
+export default function LocalGISWorkspace({ harvestId, harvestName, locations, locked, onExit, onUpsertLocation, renderTrialManagement }: Props) {
   const [records, setRecords] = useState<LocalGISRecord[]>([]);
   const [record, setRecord] = useState<LocalGISRecord | null>(null);
   const [tool, setTool] = useState<Tool>('pan');
@@ -338,8 +339,9 @@ export default function LocalGISWorkspace({ harvestId, harvestName, locations, l
     </section>
     {record && panelOpen && <aside className="local-gis-drawer">
       <header><div><small>{panelLabel}</small><h2>{record.name || 'Novo local'}</h2></div><button type="button" onClick={() => setPanelOpen(false)} aria-label="Recolher painel">×</button></header>
-      <nav aria-label="Seções do local">{([['overview','Visão geral'],['subareas','Subáreas'],['history','Atividades'],['attachments','Anexos'],['settings','Configurações']] as Array<[PanelTab,string]>).map(([key,label]) => <button type="button" key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>{label}</button>)}</nav>
+      <nav aria-label="Seções do local">{([['overview','Visão geral'],['trials','Ensaios e parcelas'],['subareas','Subáreas'],['history','Atividades'],['attachments','Anexos'],['settings','Configurações']] as Array<[PanelTab,string]>).map(([key,label]) => <button type="button" key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>{label}</button>)}</nav>
       <div className="local-gis-drawer-body">
+        {tab === 'trials' && (locations.some((location) => location.id === record.code) && renderTrialManagement ? renderTrialManagement(record.code) : <div className="local-gis-trial-gate"><b>Salve o local GIS para abrir o cadastro de ensaios.</b><p>Depois de salvar o perímetro e os dados do local, este painel libera o fluxo de croqui Excel, faixas, PlotIDs e parcelas.</p><button type="button" className="primary-button" onClick={() => setTab('overview')}>Voltar aos dados do local</button></div>)}
         {tab === 'overview' && <div className="local-gis-form">
           <label>Código / ID<input maxLength={80} disabled={locked} value={record.code} onChange={(event) => patchRecord({ code: event.target.value.toUpperCase() })} placeholder="Ex.: PF01" /></label>
           <label>Nome do local<input maxLength={160} disabled={locked} value={record.name} onChange={(event) => patchRecord({ name: event.target.value })} /></label>
