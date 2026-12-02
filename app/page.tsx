@@ -1392,7 +1392,7 @@ function CroquiCatalogPanel({ harvestId, harvestName, locked, locationsList, tri
   const [mapFolders, setMapFolders] = useState<Record<string, LayoutSnapshot[]>>({});
   const [loadingMapFolders, setLoadingMapFolders] = useState(true);
   const [folderExportMessage, setFolderExportMessage] = useState('');
-  const current = draftLocation ?? locationsList.find((location) => location.id === selectedLocationId) ?? null;
+  const current = draftLocation ?? locationsList.find((location) => location.id === selectedLocationId) ?? locationsList.find((location) => location.id === locationScopeId) ?? null;
 
   async function refreshMapFolders() {
     const entries = await Promise.all(locationsList.map(async (location) => {
@@ -1410,7 +1410,7 @@ function CroquiCatalogPanel({ harvestId, harvestName, locked, locationsList, tri
     setLoadingMapFolders(false);
   }
   useEffect(() => { void refreshMapFolders(); }, [harvestId, locationScopeId ?? locationsList]);
-  useEffect(() => { if (!locationScopeId || !initialMapId || !current) return; setSelectedLocationId(current.id); setDraftLocation(null); setSelectedMapId(initialMapId); setCreateNewMap(false); setLayoutOpen(true); }, [locationScopeId, initialMapId, current?.id]);
+  useEffect(() => { if (!locationScopeId || !current) return; setSelectedLocationId(current.id); if (!initialMapId) return; setDraftLocation(null); setSelectedMapId(initialMapId); setCreateNewMap(false); setLayoutOpen(true); }, [locationScopeId, initialMapId, current?.id]);
 
   function startArea(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1503,7 +1503,72 @@ function CroquiCatalogPanel({ harvestId, harvestName, locked, locationsList, tri
       setFolderExportMessage(error instanceof Error ? 'Não foi possível exportar: ' + error.message : 'Não foi possível exportar os dados desta pasta.');
     }
   }
-  return <><section className="management-grid croqui-catalog"><article className="card management-form"><span className="eyebrow">FLUXO OFICIAL DE CADASTRO</span><h2>{locationScopeId ? 'Ensaios e parcelas do local' : 'Cadastro de local por croqui'}</h2><p>{locationScopeId ? 'Use o fluxo existente de croqui Excel e faixas de PlotID para criar ensaios e parcelas neste local GIS.' : 'Crie a área, carregue o Excel, posicione as parcelas e defina cada ensaio manualmente pelo intervalo de PlotID/Trat. Cada croqui fica em sua própria pasta dentro do local.'}</p><div className="croqui-flow"><span><b>1</b>Código e coordenada</span><span><b>2</b>Croqui Excel</span><span><b>3</b>Ensaios por PlotID</span><span><b>4</b>Pasta do croqui</span></div>{locationScopeId ? <button className="primary-button wide" disabled={locked || !current} onClick={() => current && openLayout(current, null, true)}>＋ Novo croqui neste local</button> : <button className="primary-button wide" disabled={locked} onClick={() => setNewAreaOpen(true)}>＋ Nova área por croqui ou lista beta</button>}<p>Depois de abrir a área, dê um nome à pasta do croqui. Alterações, ensaios, ocorrências e registros associados ficam disponíveis para edição e exportação.</p>{locked && <small className="locked-copy">A safra está encerrada. Reabra-a para alterar cadastros.</small>}</article><article className="card admin-catalog management-area-catalog"><div className="card-head"><div><h2>Locais e pastas de croqui</h2><p>Abra a pasta específica para editar o mapa e seus ensaios; exporte os dados em Excel.</p></div><b>{locationsList.length}</b></div>{folderExportMessage && <p className="folder-export-message" role="status">{folderExportMessage}</p>}{locationsList.map((location) => { const localTrials = trialList.filter((trial) => trial.locationId === location.id); const localSchedule = schedule.filter((item) => localTrials.some((trial) => trial.id === item.trialId)); const folders = mapFolders[location.id] ?? []; return <section className="managed-area managed-location-folder" key={location.id}><header className="managed-location-header"><span><b>📁 {location.name}</b><small>{location.id} · {location.city} · {location.plots} parcelas</small></span><strong>{localSchedule.length} atividades</strong>{!locationScopeId && <button className="secondary-button" disabled={locked} onClick={() => openLayout(location, null, true)}>＋ Novo croqui</button>}<button className="danger-button" disabled={locked} onClick={() => confirmAction('Excluir ' + location.name + ' e todos os seus ensaios, atividades e registros?', () => onDeleteLocation(location.id))}>Excluir local</button></header><div className="managed-map-folders">{loadingMapFolders && <small>Carregando pastas dos croquis…</small>}{folders.map((snapshot) => { const mapId = getMapFolderId(snapshot); const name = getMapFolderName(snapshot); const folderTrials = trialList.filter((trial) => trial.locationId === location.id && trial.mapId === mapId); const mapRecords = activities.filter((item) => folderTrials.some((trial) => trial.id === item.trial)); return <article className="managed-map-folder" key={mapId}><header><span className="map-folder-icon" aria-hidden="true">📂</span><span className="map-folder-title"><b>{name}</b><small>{snapshot.fileName || 'Croqui por lista'} · {snapshot.savedAt ? new Date(snapshot.savedAt).toLocaleString('pt-BR') : 'Ainda sem alterações salvas'}</small></span><span className="map-folder-stats">{snapshot.plots?.length ?? 0} parcelas · {folderTrials.length} ensaios · {mapRecords.length} registros</span><button className="secondary-button" disabled={locked || !snapshot.plots?.length} onClick={() => openLayout(location, mapId)}>Abrir pasta</button><button className="secondary-button" disabled={!snapshot.plots?.length} onClick={() => void exportMapFolder(location, snapshot)}>Baixar planilha de controle</button></header><div className="managed-trials map-folder-trials">{folderTrials.map((trial) => <div key={trial.id}><span><b>{trial.name}</b><small>{trial.id} · {trial.plots} parcelas · {schedule.filter((item) => item.trialId === trial.id).length} atividades</small></span><button className="danger-link" disabled={locked} onClick={() => confirmAction('Excluir o ensaio ' + trial.name + '? O planejamento e os registros vinculados também serão removidos.', () => onDeleteTrial(trial.id))}>Excluir ensaio</button></div>)}{folderTrials.length === 0 && <small>Nenhum ensaio vinculado a esta pasta.</small>}</div></article>; })}{!loadingMapFolders && !folders.length && <p className="empty-folder-copy">{localTrials.length ? 'Há ensaios vinculados ao local, mas nenhum croqui salvo neste navegador. Abra o local para carregar ou cadastrar um croqui.' : 'Nenhuma pasta de croqui criada neste local.'}</p>}</div></section>; })}{locationsList.length === 0 && <div className="empty-admin"><span>⌖</span><p>Nenhuma área finalizada pelo croqui.</p></div>}</article></section>{newAreaOpen && <NewAreaDialog harvestName={harvestName} onClose={() => setNewAreaOpen(false)} onSubmit={startArea} />}{layoutOpen && current && <FieldLayoutMap harvestId={harvestId} location={current} trials={trialList.filter((trial) => trial.locationId === current.id)} initialMapId={selectedMapId ?? undefined} createNewMap={createNewMap} embedded={Boolean(locationScopeId)} activityTemplates={activityTemplates} onClose={() => { setLayoutOpen(false); setDraftLocation(null); setSelectedMapId(null); setCreateNewMap(false); onCloseMap?.(); }} onFinalize={(payload) => { onFinalize(payload); setSelectedLocationId(payload.location.id); setSelectedMapId(payload.mapId); window.setTimeout(() => void refreshMapFolders(), 0); if (!payload.continueEditing) { setLayoutOpen(false); setDraftLocation(null); } }} />}</>;
+  return <>{locationScopeId ? (
+    <section className="local-gis-croqui-manager" aria-label="Croquis e ensaios do local">
+      <header className="local-gis-croqui-header">
+        <div>
+          <span className="eyebrow">CROQUIS DO LOCAL</span>
+          <h2>{current?.name ?? locationScopeId}</h2>
+          <p>{current?.city ? `${current.id} · ${current.city}` : current?.id}</p>
+        </div>
+        <button className="primary-button" disabled={locked || !current} onClick={() => current && openLayout(current, null, true)}>＋ Novo croqui</button>
+      </header>
+      {locked && <small className="locked-copy">A safra está encerrada. Reabra-a para alterar cadastros.</small>}
+      {folderExportMessage && <p className="folder-export-message" role="status">{folderExportMessage}</p>}
+      {loadingMapFolders ? <p className="local-gis-croqui-empty">Carregando croquis salvos neste navegador…</p> : (mapFolders[locationScopeId] ?? []).length ? (
+        <div className="local-gis-croqui-list">
+          {(mapFolders[locationScopeId] ?? []).map((snapshot) => {
+            const mapId = getMapFolderId(snapshot);
+            const name = getMapFolderName(snapshot);
+            const folderTrials = trialList.filter((trial) => trial.locationId === locationScopeId && trial.mapId === mapId);
+            const plotCount = snapshot.plots?.length ?? 0;
+            return (
+              <article className="local-gis-croqui-card" key={mapId}>
+                <button className="local-gis-croqui-open" type="button" disabled={!plotCount} onClick={() => current && openLayout(current, mapId)}>
+                  <span className="map-folder-icon" aria-hidden="true">▦</span>
+                  <span className="local-gis-croqui-info">
+                    <b>{name}</b>
+                    <small>{snapshot.fileName || 'Croqui por lista'}{snapshot.savedAt ? ` · ${new Date(snapshot.savedAt).toLocaleDateString('pt-BR')}` : ''}</small>
+                  </span>
+                  <strong>{plotCount.toLocaleString('pt-BR')} <small>parcelas</small></strong>
+                  <span className="local-gis-croqui-chevron" aria-hidden="true">›</span>
+                </button>
+                <div className="local-gis-croqui-actions">
+                  <span>{folderTrials.length} {folderTrials.length === 1 ? 'ensaio' : 'ensaios'}</span>
+                  <button className="secondary-button" type="button" disabled={!plotCount} onClick={() => current && void exportMapFolder(current, snapshot)}>Baixar planilha</button>
+                  <details className="local-gis-croqui-trials">
+                    <summary>Ver ensaios</summary>
+                    <div className="local-gis-croqui-trial-list">
+                      {folderTrials.map((trial) => (
+                        <div key={trial.id}>
+                          <span><b>{trial.name}</b><small>{trial.id} · {trial.plots.toLocaleString('pt-BR')} parcelas</small></span>
+                          <button className="danger-link" disabled={locked} onClick={() => confirmAction('Excluir o ensaio ' + trial.name + '? O planejamento e os registros vinculados também serão removidos.', () => onDeleteTrial(trial.id))}>Excluir</button>
+                        </div>
+                      ))}
+                      {!folderTrials.length && <small>Nenhum ensaio vinculado a este croqui.</small>}
+                    </div>
+                  </details>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="local-gis-croqui-empty">
+          <span aria-hidden="true">▦</span>
+          <b>Nenhum croqui salvo neste local</b>
+          <p>Crie um croqui ou selecione uma pasta na árvore à esquerda para carregar as parcelas no mapa.</p>
+          <button className="secondary-button" disabled={locked || !current} onClick={() => current && openLayout(current, null, true)}>＋ Criar primeiro croqui</button>
+        </div>
+      )}
+      <details className="local-gis-location-actions">
+        <summary>Ações do local</summary>
+        <button className="danger-link" disabled={locked || !current} onClick={() => current && confirmAction('Excluir ' + current.name + ' e todos os seus ensaios, atividades e registros?', () => onDeleteLocation(current.id))}>Excluir local e dados vinculados</button>
+      </details>
+    </section>
+  ) : (
+    <section className="management-grid croqui-catalog"><article className="card management-form"><span className="eyebrow">FLUXO OFICIAL DE CADASTRO</span><h2>Cadastro de local por croqui</h2><p>Crie a área, carregue o Excel, posicione as parcelas e defina cada ensaio manualmente pelo intervalo de PlotID/Trat. Cada croqui fica em sua própria pasta dentro do local.</p><div className="croqui-flow"><span><b>1</b>Código e coordenada</span><span><b>2</b>Croqui Excel</span><span><b>3</b>Ensaios por PlotID</span><span><b>4</b>Pasta do croqui</span></div><button className="primary-button wide" disabled={locked} onClick={() => setNewAreaOpen(true)}>＋ Nova área por croqui ou lista beta</button><p>Depois de abrir a área, dê um nome à pasta do croqui. Alterações, ensaios, ocorrências e registros associados ficam disponíveis para edição e exportação.</p>{locked && <small className="locked-copy">A safra está encerrada. Reabra-a para alterar cadastros.</small>}</article><article className="card admin-catalog management-area-catalog"><div className="card-head"><div><h2>Locais e pastas de croqui</h2><p>Abra a pasta específica para editar o mapa e seus ensaios; exporte os dados em Excel.</p></div><b>{locationsList.length}</b></div>{folderExportMessage && <p className="folder-export-message" role="status">{folderExportMessage}</p>}{locationsList.map((location) => { const localTrials = trialList.filter((trial) => trial.locationId === location.id); const localSchedule = schedule.filter((item) => localTrials.some((trial) => trial.id === item.trialId)); const folders = mapFolders[location.id] ?? []; return <section className="managed-area managed-location-folder" key={location.id}><header className="managed-location-header"><span><b>📁 {location.name}</b><small>{location.id} · {location.city} · {location.plots} parcelas</small></span><strong>{localSchedule.length} atividades</strong><button className="secondary-button" disabled={locked} onClick={() => openLayout(location, null, true)}>＋ Novo croqui</button><button className="danger-button" disabled={locked} onClick={() => confirmAction('Excluir ' + location.name + ' e todos os seus ensaios, atividades e registros?', () => onDeleteLocation(location.id))}>Excluir local</button></header><div className="managed-map-folders">{loadingMapFolders && <small>Carregando pastas dos croquis…</small>}{folders.map((snapshot) => { const mapId = getMapFolderId(snapshot); const name = getMapFolderName(snapshot); const folderTrials = trialList.filter((trial) => trial.locationId === location.id && trial.mapId === mapId); const mapRecords = activities.filter((item) => folderTrials.some((trial) => trial.id === item.trial)); return <article className="managed-map-folder" key={mapId}><header><span className="map-folder-icon" aria-hidden="true">📂</span><span className="map-folder-title"><b>{name}</b><small>{snapshot.fileName || 'Croqui por lista'} · {snapshot.savedAt ? new Date(snapshot.savedAt).toLocaleString('pt-BR') : 'Ainda sem alterações salvas'}</small></span><span className="map-folder-stats">{snapshot.plots?.length ?? 0} parcelas · {folderTrials.length} ensaios · {mapRecords.length} registros</span><button className="secondary-button" disabled={locked || !snapshot.plots?.length} onClick={() => openLayout(location, mapId)}>Abrir pasta</button><button className="secondary-button" disabled={!snapshot.plots?.length} onClick={() => void exportMapFolder(location, snapshot)}>Baixar planilha de controle</button></header><div className="managed-trials map-folder-trials">{folderTrials.map((trial) => <div key={trial.id}><span><b>{trial.name}</b><small>{trial.id} · {trial.plots} parcelas · {schedule.filter((item) => item.trialId === trial.id).length} atividades</small></span><button className="danger-link" disabled={locked} onClick={() => confirmAction('Excluir o ensaio ' + trial.name + '? O planejamento e os registros vinculados também serão removidos.', () => onDeleteTrial(trial.id))}>Excluir ensaio</button></div>)}{folderTrials.length === 0 && <small>Nenhum ensaio vinculado a esta pasta.</small>}</div></article>; })}{!loadingMapFolders && !folders.length && <p className="empty-folder-copy">{localTrials.length ? 'Há ensaios vinculados ao local, mas nenhum croqui salvo neste navegador. Abra o local para carregar ou cadastrar um croqui.' : 'Nenhuma pasta de croqui criada neste local.'}</p>}</div></section>; })}{locationsList.length === 0 && <div className="empty-admin"><span>⌖</span><p>Nenhuma área finalizada pelo croqui.</p></div>}</article></section>
+  )}{newAreaOpen && <NewAreaDialog harvestName={harvestName} onClose={() => setNewAreaOpen(false)} onSubmit={startArea} />}{layoutOpen && current && <FieldLayoutMap key={`${current.id}:${selectedMapId ?? (createNewMap ? 'new' : 'default')}`} harvestId={harvestId} location={current} trials={trialList.filter((trial) => trial.locationId === current.id)} initialMapId={selectedMapId ?? undefined} createNewMap={createNewMap} embedded={Boolean(locationScopeId)} activityTemplates={activityTemplates} onClose={() => { setLayoutOpen(false); setDraftLocation(null); setSelectedMapId(null); setCreateNewMap(false); onCloseMap?.(); }} onFinalize={(payload) => { onFinalize(payload); setSelectedLocationId(payload.location.id); setSelectedMapId(payload.mapId); window.setTimeout(() => void refreshMapFolders(), 0); if (!payload.continueEditing) { setLayoutOpen(false); setDraftLocation(null); } }} />}</>;
 }
 function ActivityTemplateManager({ templates, onChange }: { templates: ActivityTemplate[]; onChange: (templates: ActivityTemplate[]) => void }) {
   const [customCategories, setCustomCategories] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem('field-wheat-custom-area-categories-v1') ?? '[]') as string[]; } catch { return []; } });
