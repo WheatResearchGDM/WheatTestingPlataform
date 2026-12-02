@@ -122,7 +122,8 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
     void (async () => {
       setStorageInitializing(true);
       try {
-        const indexedLayouts = await readMapCatalog<LayoutSnapshot[]>(harvestId, location.id);
+        let indexedLayouts: LayoutSnapshot[] | null = null;
+        try { indexedLayouts = await readMapCatalog<LayoutSnapshot[]>(harvestId, location.id); } catch { /* Continue with the browser's local snapshot fallback. */ }
         const localCatalog = parseLayout<LayoutSnapshot[]>(localStorage.getItem(catalogKey) ?? '[]');
         const localComplete = localCatalog.filter((snapshot) => Array.isArray(snapshot.plots) && snapshot.plots.length);
         const legacy = parseLayout<LayoutSnapshot | null>(localStorage.getItem(legacyStorageKey) ?? 'null');
@@ -139,10 +140,12 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
         });
         let layouts = [...merged.values()];
         if (!(indexedLayouts?.length) && layouts.length) {
-          const usage = await writeMapCatalog(harvestId, location.id, layouts);
+          try {
+            const usage = await writeMapCatalog(harvestId, location.id, layouts);
+            if (current) setMapUsage(usage);
+          } catch { /* Keep the recovered snapshot available for this session. */ }
           try { localStorage.setItem(catalogKey, stringifyLayout(mapCatalogIndex(layouts))); } catch { /* IndexedDB remains the durable copy. */ }
-          localStorage.removeItem(legacyStorageKey);
-          if (current) setMapUsage(usage);
+          try { localStorage.removeItem(legacyStorageKey); } catch { /* Recovery remains available in the catalog. */ }
         }
         if (!current) return;
         const available = layouts ?? [];
