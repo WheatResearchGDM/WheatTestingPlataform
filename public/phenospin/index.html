@@ -1,4 +1,4 @@
-<!doctype html><html lang="pt-BR" data-theme="normal"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PhenoSpin Studio 3.0</title><meta name="color-scheme" content="light dark"><script>
+<!doctype html><html lang="pt-BR" data-theme="normal"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PhenoSpin Studio 3.1</title><meta name="color-scheme" content="light dark"><script>
 (() => {
   const key = 'phenospin-studio.theme';
   const root = document.documentElement;
@@ -112,6 +112,7 @@ p{line-height:1.55}
 .cameraView video,.cameraView canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}
 #siPreview{visibility:hidden;background:repeating-conic-gradient(var(--line) 0% 25%,var(--surface-alt) 0% 50%) 50% / 20px 20px}
 #roiOverlay{touch-action:none;cursor:crosshair}
+#silhouetteCanvas{width:min(100%,440px);height:auto;image-rendering:pixelated;border:1px solid var(--line);border-radius:9px}
 #model{display:block;width:100%;height:auto;aspect-ratio:760/540;background:var(--chart-map);border:1px solid var(--line);border-radius:9px;touch-action:none;cursor:grab}
 .toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
 .toolbar button{font-size:12px}
@@ -156,7 +157,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin:20px 0}
 
 </style></head><body><header class="top">
 <div class="top-inner">
-  <div class="brand"><b class="mark" aria-hidden="true">P</b><div><h1>PhenoSpin <span>Studio 3.0</span></h1><small>PROJETO PÃO · AQUISIÇÃO E ANÁLISE</small></div></div>
+  <div class="brand"><b class="mark" aria-hidden="true">P</b><div><h1>PhenoSpin <span>Studio 3.1</span></h1><small>PROJETO PÃO · AQUISIÇÃO E ANÁLISE</small></div></div>
   <div class="top-actions">
     <div class="theme-picker" id="themePicker" role="group" aria-label="Tema da interface">
       <button type="button" data-theme-option="normal" aria-pressed="true">Normal</button>
@@ -172,11 +173,16 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin:20px 0}
 <section class="analysisbar"><div class="fid"><label for="sample">FID da análise</label><div class="inline"><input id="sample" placeholder="Digite ou leia o QR Code" autocomplete="off"><button id="qr" title="Ler QR pela câmera">Ler QR</button></div></div><button id="start" class="primary" disabled>Iniciar análise</button><button id="stop" class="danger">■ Parar</button><div><b id="elapsed">Aguardando operação</b><small id="progressLabel">Uma volta contínua de 360°</small></div></section>
 <div class="workspace"><section class="card"><div class="cardhead"><h2>Aquisição</h2><div class="tabs"><button id="viewOriginal" aria-pressed="true">Original</button><button id="viewSI" aria-pressed="false">Recorte SI</button></div></div><div class="cameraView" id="cameraView"><video id="video" autoplay muted playsinline></video><canvas id="siPreview"></canvas><canvas id="roiOverlay" aria-label="Arraste para delimitar a região de interesse"></canvas></div><div class="toolbar"><button id="roiMode">Delimitar objeto</button><button id="roiReset">Restaurar região</button><span id="siState">SI &gt; 0,00 · fundo transparente</span></div><p class="help">Enquadre todo o objeto, excluindo o prato. A linha central deve coincidir com o eixo de rotação. Arraste para delimitar a região.</p><div class="toolbar"><button id="snapshot">Foto original</button><button id="cutout">Recorte PNG</button></div></section>
 <section class="card"><div class="cardhead"><h2>Modelo 3D</h2><span id="modelBadge" class="pill">Sem modelo</span></div><canvas id="model" width="760" height="540" aria-label="Modelo 3D, arraste para girar e use a roda para ampliar"></canvas><p id="modelMessage" class="help">O modelo será formado pelas silhuetas da sua amostra.</p><div class="metrics"><div><small>Volume</small><strong id="volume">—</strong><span id="units">Sem escala física</span></div><div><small>Dimensões</small><b id="dimensions">—</b><small id="frameCount">0 imagens</small></div></div><div class="toolbar"><button id="resetModel">Centralizar vista</button><button id="exportModel" disabled>Exportar modelo OBJ</button></div><p class="help">Arraste para girar · roda para zoom. Visual Hull aproximado: concavidades ocultas não são reconstruídas.</p></section></div>
-<section class="card result"><div><h2>Resultado da análise</h2><p id="result">Nenhuma captura nesta sessão.</p><p id="texture">Textura em cinza: aguardando amostra.</p></div><div class="toolbar"><button id="download" disabled>Vídeo original</button><button id="package" disabled>ZIP da análise</button><button id="excel">Excel</button><button id="csv">CSV</button></div></section>
-<details class="card"><summary>Calibração e escala</summary><p id="calState">Modo relativo — sem escala física.</p><p class="help">Sem calibração: projeção ortográfica aproximada, câmera nivelada, eixo vertical e objeto centrado. Uma unidade relativa equivale à metade da largura da região. Mantenha o enquadramento fixo para comparar amostras.</p><div class="formgrid"><div><h3>Referência de comprimento</h3><p class="help">Coloque uma referência no plano do eixo, paralela à imagem. Marque dois pontos e informe a distância. Este modo usa aproximação ortográfica; não corrige perspectiva.</p><button id="markScale">Marcar dois pontos</button><label>Distância entre os pontos (cm)<input id="referenceCm" type="number" min="0.01" step="0.01" value="10"></label><p id="scalePixels">Nenhum ponto marcado.</p><button id="saveScale">Aplicar escala</button></div><div><h3>Geometria da câmera + mesa</h3><p class="help">Importe o JSON das versões anteriores com calibration.K, dist, width, height, camera_label e pose.R, t, origin em mm. Usa projeção com perspectiva e distorção.</p><input id="calFile" type="file" accept=".json"><label>Raio do espaço de reconstrução (mm)<input id="radiusMm" type="number" min="5" max="300" value="80"></label><label>Altura do espaço (mm)<input id="heightMm" type="number" min="5" max="500" value="150"></label></div></div><label class="check"><input id="calConfirmed" type="checkbox">Confirmo que a câmera, foco, enquadramento e eixo permanecem na posição da calibração.</label><button id="clearCal">Usar modo relativo</button><button id="exportCal">Exportar calibração</button><p class="help">Mudanças detectáveis de câmera, resolução, foco ou região invalidam a escala. Mudanças físicas de posição exigem nova referência e não são detectáveis automaticamente.</p></details>
-<details class="card"><summary>Configurações de aquisição</summary><div class="formgrid"><label>Delay do motor (µs)<input id="delay" type="number" min="500" max="100000" value="1200"></label><label>Limite sem confirmação (s)<input id="timeout" type="number" min="10" max="900" value="60"></label><label>Tempo esperado de 360° (s)<input id="turnSeconds" type="number" min="1" max="600" step="0.1" value="5"></label><label>Vistas planejadas por volta<select id="targetFrames"><option value="24">24</option><option value="36">36</option><option value="48">48</option></select></label><label>Resolução da grade<select id="gridSize"><option value="32">32 · rápida</option><option value="40" selected>40 · padrão</option><option value="56">56 · detalhada</option></select></label></div><p class="help">O tempo esperado distribui imagens e orienta a prévia. Ao fim, os ângulos são recalculados pela duração confirmada, assumindo velocidade uniforme, sem encoder. A gravação não espera o processamento. Se faltarem vistas, o vídeo é preservado e a reconstrução recebe um aviso.</p></details>
+<section class="card result"><div><h2>Resultado da análise</h2><p id="result">Nenhuma captura nesta sessão.</p><p id="finalizationTime" class="help" role="status"></p><p id="texture">Textura em cinza: aguardando amostra.</p></div><div class="toolbar"><button id="download" disabled>Vídeo original</button><button id="package" disabled>ZIP da análise</button><button id="excel">Excel</button><button id="csv">CSV</button></div></section>
+<section class="card" id="finalSilhouette" hidden aria-labelledby="finalSilhouetteTitle">
+  <div class="cardhead"><h2 id="finalSilhouetteTitle">Silhueta SI da análise</h2></div>
+  <canvas id="silhouetteCanvas" role="img" aria-label="Máscara binária da vista representativa da captura"></canvas>
+  <p class="help" id="silhouetteMessage"></p>
+</section>
+<details class="card"><summary>Calibração e escala</summary><p id="calState">Modo pixels — volume em px³ equivalentes.</p><p class="help">Sem calibração métrica, o volume é estimado em px³ equivalentes pela projeção ortográfica, na resolução original da câmera. Para comparar amostras, mantenha câmera, zoom, distância e enquadramento fixos.</p><div class="formgrid"><div><h3>Referência de comprimento</h3><p class="help">Coloque uma referência no plano do eixo, paralela à imagem. Marque dois pontos e informe a distância. Este modo usa aproximação ortográfica; não corrige perspectiva.</p><button id="markScale">Marcar dois pontos</button><label>Distância entre os pontos (cm)<input id="referenceCm" type="number" min="0.01" step="0.01" value="10"></label><p id="scalePixels">Nenhum ponto marcado.</p><button id="saveScale">Aplicar escala</button></div><div><h3>Geometria da câmera + mesa</h3><p class="help">Importe o JSON das versões anteriores com calibration.K, dist, width, height, camera_label e pose.R, t, origin em mm. Usa projeção com perspectiva e distorção.</p><input id="calFile" type="file" accept=".json"><label>Raio do espaço de reconstrução (mm)<input id="radiusMm" type="number" min="5" max="300" value="80"></label><label>Altura do espaço (mm)<input id="heightMm" type="number" min="5" max="500" value="150"></label></div></div><label class="check"><input id="calConfirmed" type="checkbox">Confirmo que a câmera, foco, enquadramento e eixo permanecem na posição da calibração.</label><button id="clearCal">Usar modo pixels</button><button id="exportCal">Exportar calibração</button><p class="help">Mudanças detectáveis de câmera, resolução, foco ou região invalidam a escala. Mudanças físicas de posição exigem nova referência e não são detectáveis automaticamente.</p></details>
+<details class="card"><summary>Configurações de aquisição</summary><div class="formgrid"><label>Delay do motor (µs)<input id="delay" type="number" min="500" max="100000" value="1200"></label><label>Limite sem confirmação (s)<input id="timeout" type="number" min="10" max="900" value="60"></label><label>Tempo esperado de 360° (s)<input id="turnSeconds" type="number" min="1" max="600" step="0.1" value="5"></label><label>Vistas planejadas por volta<select id="targetFrames"><option value="24">24</option><option value="36">36</option><option value="48">48</option></select></label><label>Resolução da grade<select id="gridSize"><option value="32">32 · rápida</option><option value="40" selected>40 · padrão</option><option value="56">56 · detalhada</option></select></label></div><p class="help">O tempo esperado distribui imagens e orienta a prévia. Ao fim, o modelo é reconstruído com ângulos calculados pela duração confirmada, assumindo velocidade uniforme, sem encoder. A gravação não espera o processamento. Se faltarem vistas, o vídeo é preservado e a reconstrução recebe um aviso.</p></details>
 <details class="card"><summary>Histórico e exportação</summary><p class="help">Cada repetição do FID tem um ID único. Excel e CSV incluem todas as análises, com status explícito; resultados finais ficam vazios nas análises parciais. Faça backup dos vídeos antes de limpar dados do navegador.</p><div class="tablewrap"><table><thead><tr><th>FID</th><th>Data</th><th>Status</th><th>Volume</th><th>Abrir</th></tr></thead><tbody id="historyRows"></tbody></table></div></details>
-<details class="card"><summary>Diagnóstico</summary><pre id="log"></pre><button id="downloadLog">Baixar diagnóstico</button></details><footer>PhenoSpin Studio 3.0 · Processamento local · SI &gt; 0,00</footer>
+<details class="card"><summary>Diagnóstico</summary><pre id="log"></pre><button id="downloadLog">Baixar diagnóstico</button></details><footer>PhenoSpin Studio 3.1 · Processamento local · SI &gt; 0,00</footer>
 <script id="workerSource" type="text/plain">'use strict';
 const HullCore=(()=>{
 function segment(rgba,w,h,roi){
@@ -200,13 +206,13 @@ class Hull {
  carve(f,angle){const n=this.n;this.used++;
   for(let z=0;z<this.nz;z++)for(let y=0;y<n;y++)for(let x=0;x<n;x++){const i=(z*n+y)*n+x;if(!this.grid[i])continue;const X=-this.range+(x+.5)*this.step,Y=-this.range+(y+.5)*this.step,Z=(z+.5)*this.dz;const [u,v]=projection(X,Y,Z,angle,this.c,f.w,f.h),px=Math.round(u),py=Math.round(v);if(px<0||py<0||px>=f.w||py>=f.h||!f.mask[py*f.w+px]){this.grid[i]=0;continue;}this.colors[i]+=f.gray[py*f.w+px];}
  }
- add(f){this.frames.push(f);this.carve(f,f.angle);return this.result(true);}
+ add(f){this.frames.push(f);}
  finalize(duration,confirmed){
   this.reset();const sorted=this.frames.filter(f=>f.time>=0&&f.time<duration).sort((a,b)=>a.time-b.time);const angles=sorted.map(f=>f.time/duration*2*Math.PI);for(let i=0;i<sorted.length;i++)this.carve(sorted[i],angles[i]);
   let gap=2*Math.PI;if(angles.length){gap=Math.max(angles[0]+2*Math.PI-angles.at(-1),...angles.slice(1).map((a,i)=>a-angles[i]));}
   const res=this.result(false),issues=[];if(!confirmed)issues.push('Rotação sem confirmação completa');if(sorted.length<12)issues.push('Menos de 12 vistas válidas');if(gap>Math.PI/4+.01)issues.push('Lacuna angular superior a 45°');if(sorted.some(f=>f.touches))issues.push('Objeto ou fundo toca a borda da região');if(!res.voxels)issues.push('Silhuetas não produziram um volume consistente');if(res.clipped)issues.push('Modelo toca o limite do espaço 3D');
   res.issues=issues;res.valid=!issues.length;res.maxGapDegrees=gap*180/Math.PI;res.angles=angles;res.frames=sorted.length;
-  if(!res.valid){res.volumeRelative=null;res.volumeCm3=null;res.dimensions=null;res.vertices=[];res.faces=[];res.colors=[];}
+  if(!res.valid){res.volumeRelative=null;res.volumePx3=null;res.volumeCm3=null;res.dimensions=null;res.vertices=[];res.faces=[];res.colors=[];}
   return res;
  }
  result(provisional){const n=this.n,nz=this.nz,grid=this.grid,min=[n,n,nz],max=[0,0,0],vertices=[],faces=[],colors=[];let count=0,clipped=false;
@@ -215,13 +221,16 @@ class Hull {
   for(let z=0;z<nz;z++)for(let y=0;y<n;y++)for(let x=0;x<n;x++){const i=(z*n+y)*n+x;if(!grid[i])continue;count++;for(const [k,v]of [x,y,z].entries()){min[k]=Math.min(min[k],v);max[k]=Math.max(max[k],v+1);}if(x===0||x===n-1||y===0||y===n-1||z===nz-1)clipped=true;
    for(const s of side)if(!occupied(x+s.d[0],y+s.d[1],z+s.d[2])){const off=vertices.length;for(const v of s.v)vertices.push([-this.range+(x+v[0])*this.step,-this.range+(y+v[1])*this.step,(z+v[2])*this.dz]);faces.push([off,off+1,off+2],[off,off+2,off+3]);const g=Math.round(this.colors[i]/Math.max(1,this.used));colors.push(g,g);}
   }
-  const c=this.c,scale=c.kind==='perspective'?.1:c.kind==='scale'?c.cmPerUnit:null,volume=count*this.step*this.step*this.dz,dims=count?[(max[0]-min[0])*this.step,(max[1]-min[1])*this.step,(max[2]-min[2])*this.dz]:null;
+  const c=this.c,scale=c.kind==='perspective'?.1:c.kind==='scale'?c.cmPerUnit:null;
+  const pixelsPerUnit=c.kind==='relative'?(c.roi[2]-c.roi[0])*c.signature?.width/2:null;
+  const pixelScale=Number.isFinite(pixelsPerUnit)&&pixelsPerUnit>0?pixelsPerUnit:null,meshScale=scale||pixelScale||1;
+  const volume=count*this.step*this.step*this.dz,dims=count?[(max[0]-min[0])*this.step,(max[1]-min[1])*this.step,(max[2]-min[2])*this.dz]:null;
   const texture={};for(const k of ['mean','std','contrast','roughness']){const values=this.frames.map(f=>f.texture[k]).filter(Number.isFinite);texture[k]=values.length?values.reduce((a,b)=>a+b,0)/values.length:null;}
-  return {vertices,faces,colors,voxels:count,clipped,frames:this.used,provisional,valid:false,volumeRelative:scale?null:volume,volumeCm3:scale?volume*scale**3:null,dimensions:dims?.map(v=>v*(scale||1)),units:scale?'cm':'u.rel.',meshScale:scale||1,texture,voxelSize:[this.step*(scale||1),this.dz*(scale||1)]};
+  return {vertices,faces,colors,voxels:count,clipped,frames:this.used,provisional,valid:false,volumeRelative:scale?null:volume,volumePx3:pixelScale?volume*pixelScale**3:null,volumeCm3:scale?volume*scale**3:null,pixelsPerUnit:pixelScale,dimensions:dims?.map(v=>v*meshScale),units:scale?'cm':pixelScale?'px':'u.rel.',meshScale,texture,voxelSize:[this.step*meshScale,this.step*meshScale,this.dz*meshScale]};
  }
 }
 return {segment,projection,Hull};})();
-if(typeof self!=='undefined'){let hull=null;self.onmessage=e=>{const {id,op,data}=e.data;try{let value;if(op==='begin'){hull=new HullCore.Hull(data);value={ready:true};}else if(op==='segment'){value=HullCore.segment(new Uint8ClampedArray(data.rgba),data.w,data.h,data.roi);}else if(op==='frame'){const f=HullCore.segment(new Uint8ClampedArray(data.rgba),data.w,data.h,data.roi);if(f.count<20){value={segmentation:f,model:null,warning:'Objeto não encontrado pela máscara SI'};}else{const entry={...f,w:data.w,h:data.h,time:data.time,angle:data.angle};value={segmentation:f,model:hull.add(entry)};}}else if(op==='finish')value=hull.finalize(data.duration,data.confirmed);else throw Error('Operação desconhecida');self.postMessage({id,value});}catch(e){self.postMessage({id,error:e.message});}};}
+if(typeof self!=='undefined'){let hull=null;self.onmessage=e=>{const {id,op,data}=e.data;try{let value;if(op==='begin'){hull=new HullCore.Hull(data);value={ready:true};}else if(op==='segment'){value=HullCore.segment(new Uint8ClampedArray(data.rgba),data.w,data.h,data.roi);}else if(op==='frame'){const f=HullCore.segment(new Uint8ClampedArray(data.rgba),data.w,data.h,data.roi);if(f.count<20){value={segmentation:f,model:null,warning:'Objeto não encontrado pela máscara SI'};}else{const entry={...f,w:data.w,h:data.h,time:data.time};hull.add(entry);value={segmentation:f};}}else if(op==='finish')value=hull.finalize(data.duration,data.confirmed);else throw Error('Operação desconhecida');self.postMessage({id,value});}catch(e){self.postMessage({id,error:e.message});}};}
 if(typeof module!=='undefined')module.exports=HullCore;
 </script><script>
 (function(g){'use strict';
@@ -240,7 +249,7 @@ function zip(entries){
   const size=directory.reduce((s,b)=>s+b.length,0),end=new Uint8Array(22),e=new DataView(end.buffer);e.setUint32(0,0x06054b50,true);e.setUint16(8,entries.length,true);e.setUint16(10,entries.length,true);e.setUint32(12,size,true);e.setUint32(16,offset,true);
   return new Blob([...parts,...directory,end],{type:'application/zip'});
 }
-const fields=['fid','id','started','finished','duration_s','status','mode','volume_relative','volume_cm3','width','depth','height','units','gray_mean','gray_std','contrast','visual_roughness','frames','si_threshold','calibration_id','max_angular_gap_deg','angle_source','quality','processing_error'];
+const fields=['fid','id','started','finished','duration_s','status','mode','volume_relative','volume_px3','volume_cm3','finalization_ms','width','depth','height','units','gray_mean','gray_std','contrast','visual_roughness','frames','si_threshold','calibration_id','max_angular_gap_deg','angle_source','quality','processing_error'];
 function column(index){let s='';for(index++;index>0;index=Math.floor((index-1)/26))s=String.fromCharCode(65+(index-1)%26)+s;return s;}
 function xlsx(rows){
   const data=[fields,...rows.map(row=>fields.map(k=>row[k]??''))],sheet='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" state="frozen"/></sheetView></sheetViews><sheetData>'+data.map((row,i)=>`<row r="${i+1}">`+row.map((value,j)=>{const ref=column(j)+(i+1);return typeof value==='number'&&Number.isFinite(value)?`<c r="${ref}"><v>${value}</v></c>`:`<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xml(value)}</t></is></c>`;}).join('')+'</row>').join('')+`</sheetData><autoFilter ref="A1:${column(fields.length-1)}${data.length}"/></worksheet>`;
@@ -402,8 +411,8 @@ class Processor{
 let previewProcessor=null;try{previewProcessor=new Processor();}catch(e){log('Prévia indisponível: '+e.message);}
 function currentSignature(){const t=stream?.getVideoTracks()[0],s=t?.getSettings()||{};return {label:t?.label||'',deviceId:s.deviceId||'',width:$('video').videoWidth,height:$('video').videoHeight,focusMode:s.focusMode||null,focusDistance:s.focusDistance??null,zoom:s.zoom??null,roi:[...roi]};}
 function sameSignature(a,b){return !!a&&JSON.stringify(a)===JSON.stringify(b);}
-function config(){const sig=currentSignature(),active=cal&&$('calConfirmed').checked;if(active&&!sameSignature(cal.signature,sig))throw Error('A câmera ou a região mudou. Revalide a calibração ou selecione o modo relativo.');const c={kind:'relative',roi:[...roi],imageAspect:sig.height/sig.width,grid:Number($('gridSize').value)||40,calibrationId:null,signature:sig};if(active){Object.assign(c,cal.parameters,{calibrationId:cal.id});}if(c.kind==='perspective'){c.radiusMm=Number($('radiusMm').value);c.heightMm=Number($('heightMm').value);if(!(c.radiusMm>=5&&c.radiusMm<=300&&c.heightMm>=5&&c.heightMm<=500))throw Error('Confira o espaço de reconstrução calibrado.');}return c;}
-function showCalibration(){let valid=cal&&$('calConfirmed').checked&&sameSignature(cal.signature,currentSignature());$('calState').textContent=valid?(cal.parameters.kind==='perspective'?'Calibração de câmera e mesa ativa · ':'Escala ortográfica aproximada ativa · ')+cal.id:cal?'Calibração inativa: confirme a posição e a compatibilidade da câmera/região.':'Modo relativo — sem escala física.';}
+function config(){const sig=currentSignature(),active=cal&&$('calConfirmed').checked;if(active&&!sameSignature(cal.signature,sig))throw Error('A câmera ou a região mudou. Revalide a calibração ou selecione o modo pixels.');const c={kind:'relative',roi:[...roi],imageAspect:sig.height/sig.width,grid:Number($('gridSize').value)||40,calibrationId:null,signature:sig};if(active){Object.assign(c,cal.parameters,{calibrationId:cal.id});}if(c.kind==='perspective'){c.radiusMm=Number($('radiusMm').value);c.heightMm=Number($('heightMm').value);if(!(c.radiusMm>=5&&c.radiusMm<=300&&c.heightMm>=5&&c.heightMm<=500))throw Error('Confira o espaço de reconstrução calibrado.');}return c;}
+function showCalibration(){let valid=cal&&$('calConfirmed').checked&&sameSignature(cal.signature,currentSignature());$('calState').textContent=valid?(cal.parameters.kind==='perspective'?'Calibração de câmera e mesa ativa · ':'Escala ortográfica aproximada ativa · ')+cal.id:cal?'Calibração inativa: confirme a posição e a compatibilidade da câmera/região.':'Modo pixels — volume em px³ equivalentes.';}
 function invalidateCalibration(){if(cal){$('calConfirmed').checked=false;showCalibration();}}
 function drawROI(){
  const video=$('video'), c=$('roiOverlay'), [l,t,r,b]=roi;
@@ -429,7 +438,7 @@ $('viewOriginal').onclick=()=>setView('original');$('viewSI').onclick=()=>setVie
 function setView(v){mode=v;$('viewOriginal').setAttribute('aria-pressed',String(v==='original'));$('viewSI').setAttribute('aria-pressed',String(v==='si'));$('siPreview').style.visibility=v==='si'?'visible':'hidden';}
 function smallFrame(maxWidth=320){const v=$('video');if(!cameraReady())throw Error('Câmera sem frames');const c=document.createElement('canvas'),w=Math.min(v.videoWidth,maxWidth),h=Math.round(v.videoHeight*w/v.videoWidth);c.width=w;c.height=h;const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(v,0,0,w,h);return {canvas:c,w,h,rgba:ctx.getImageData(0,0,w,h).data.buffer};}
 function paintCut(value,w,h){const c=$('siPreview');c.width=w;c.height=h;const ctx=c.getContext('2d'),data=ctx.createImageData(w,h);data.data.set(value.cut);ctx.putImageData(data,0,0);$('siState').textContent='SI > 0,00 · '+fmt(value.count*100/(w*h),1)+'% mantido';}
-setInterval(async()=>{if(run||finishing||previewBusy||!cameraReady()||document.hidden||!previewProcessor)return;previewBusy=true;try{const f=smallFrame();const output=await previewProcessor.request('segment',{rgba:f.rgba,w:f.w,h:f.h,roi},[f.rgba]);paintCut(output,f.w,f.h);drawROI();showCalibration();}catch(e){$('siState').textContent='Prévia: '+e.message;}finally{previewBusy=false;}},300);
+setInterval(async()=>{if(mode!=='si'||run||finishing||previewBusy||!cameraReady()||document.hidden||!previewProcessor)return;previewBusy=true;try{const f=smallFrame();const output=await previewProcessor.request('segment',{rgba:f.rgba,w:f.w,h:f.h,roi},[f.rgba]);if(run||finishing||mode!=='si')return;paintCut(output,f.w,f.h);drawROI();showCalibration();}catch(e){$('siState').textContent='Prévia: '+e.message;}finally{previewBusy=false;}},300);
 function toBlob(c,type='image/png'){return bounded(new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error('Falha ao codificar imagem')),type,.92)),4000,'Tempo esgotado ao salvar imagem');}
 function acquisitionConfig(){
  if(roiDrag)throw Error('Finalize a seleção da região antes de iniciar.');
@@ -442,12 +451,13 @@ function acquisitionStart(r){
  const {config:c,seconds,target}=r.capture;
  const video=$('video'), interval=Math.max(100,seconds*1000/target);
  const hasFrameCallback=typeof video.requestVideoFrameCallback==='function'&&typeof video.cancelVideoFrameCallback==='function';
+ resetAnalysisDisplay();
  const p=r.pipeline={processor:new Processor(),config:c,frames:[],errors:[],closed:false,busy:false,skipped:0,rejected:0,task:Promise.resolve(),next:r.clock,lastMediaTime:null,video,hasFrameCallback};
- currentPipeline=p;selectedModel=null;renderModel();
+ currentPipeline=p;selectedModel=null;renderModel();setView('original');
  $('volume').textContent=$('dimensions').textContent='—';
  $('frameCount').textContent='0 imagens';$('exportModel').disabled=true;
- $('phase').textContent='Capturando';$('modelBadge').textContent='PROVISÓRIO';
- $('modelMessage').textContent='Reconstrução em andamento. Ângulos estimados pelo tempo, sem encoder.';
+ $('phase').textContent='Capturando';$('modelBadge').textContent='CAPTURANDO';
+ $('modelMessage').textContent='Modelo e silhueta serão exibidos ao final da captura.';
  r.context={config:c,si:0,angleSource:'tempo estimado; velocidade uniforme; sem encoder',expectedSeconds:seconds,sampling:hasFrameCallback?'quadro apresentado pelo navegador':'tempo de vídeo sem repetir quadros'};
  p.ready=p.processor.request('begin',c);
  p.ready.catch(e=>p.errors.push(e.message));
@@ -461,13 +471,11 @@ function acquisitionStart(r){
    if(p.closed)return;
    const time=(performance.now()-r.clock)/1000,f=smallFrame(),jpegPromise=toBlob(f.canvas,'image/jpeg');
    jpegPromise.catch(()=>{});
-   const output=await p.processor.request('frame',{rgba:f.rgba,w:f.w,h:f.h,roi:c.roi,time,angle:time/seconds*2*Math.PI},[f.rgba]);
+   const output=await p.processor.request('frame',{rgba:f.rgba,w:f.w,h:f.h,roi:c.roi,time},[f.rgba]);
    const jpeg=await jpegPromise;
-   p.frames.push({time,mediaTime,accepted:!output.warning,w:f.w,h:f.h,jpeg,mask:output.segmentation.mask,gray:output.segmentation.gray,cut:output.segmentation.cut,texture:output.segmentation.texture,touches:output.segmentation.touches});
+   p.frames.push({time,mediaTime,areaPixels:output.segmentation.count,accepted:!output.warning,w:f.w,h:f.h,jpeg,mask:output.segmentation.mask,gray:output.segmentation.gray,cut:output.segmentation.cut,texture:output.segmentation.texture,touches:output.segmentation.touches});
    if(output.warning){p.rejected++;log(output.warning);}
    if(currentPipeline!==p||p.closed)return;
-   paintCut(output.segmentation,f.w,f.h);
-   if(output.model)showModel(output.model);
    $('progressLabel').textContent=(p.frames.length-p.rejected)+' vistas válidas · '+p.rejected+' rejeitadas · '+p.skipped+' intervalos ocupados';
   })().catch(e=>{p.errors.push(e.message);log('Imagem: '+e.message);}).finally(()=>{p.busy=false;});
  };
@@ -482,32 +490,100 @@ function acquisitionEnd(r){
  if(p.hasFrameCallback&&p.callback!==undefined)p.video.cancelVideoFrameCallback(p.callback);
  clearInterval(p.timer);$('phase').textContent='Finalizando';
 }
+const FINALIZATION_BUDGET_MS=20000;
+function resetAnalysisDisplay(){
+ $('finalSilhouette').hidden=true;
+ $('finalizationTime').textContent='';
+ $('volume').textContent=$('dimensions').textContent='—';
+ $('units').textContent='Aguardando resultado';$('frameCount').textContent='0 imagens';
+ $('texture').textContent='Textura em cinza: aguardando análise.';$('exportModel').disabled=true;
+}
+function representativeSilhouette(frames){
+ const candidates=frames.filter(f=>f.accepted!==false&&f.mask?.length===f.w*f.h&&(f.areaPixels??20)>=20);
+ const complete=candidates.filter(f=>!f.touches);
+ const set=complete.length?complete:candidates;
+ return set[Math.floor(set.length/2)];
+}
+function showFinalSilhouette(item){
+ const f=representativeSilhouette(item.frameData||[]);
+ const c=$('silhouetteCanvas'), message=$('silhouetteMessage');
+ $('finalSilhouette').hidden=false;c.hidden=!f;
+ if(!f){message.textContent='A captura não produziu uma silhueta SI utilizável.';return;}
+ c.width=f.w;c.height=f.h;
+ const ctx=c.getContext('2d'), image=ctx.createImageData(f.w,f.h);
+ for(let i=0;i<f.mask.length;i++){
+  const k=i*4,v=f.mask[i]?0:255;
+  image.data[k]=image.data[k+1]=image.data[k+2]=v;image.data[k+3]=255;
+ }
+ ctx.putImageData(image,0,0);
+ message.textContent='Vista a '+fmt(f.time,2)+' s após o início do giro'+(f.touches?' · silhueta toca a borda da região':'.');
+}
+function finalizationTimeRemaining(deadline){
+ const remaining=Math.floor(deadline-performance.now());
+ if(remaining<=0)throw Error('A reconstrução ultrapassou a janela de 20 s após a captura.');
+ return remaining;
+}
 async function enrichAnalysis(r,item){
  item.fid=item.sample;item.context=r.context||null;item.analysisStatus=item.confirmed?'falha':'parcial';item.processingError=r.processingError||null;item.frameData=[];item.model=null;
- const p=r.pipeline;if(!p){item.processingError=item.processingError||'Reconstrução não iniciada';return;}
- try{if(!sameSignature(p.config.signature,currentSignature()))p.errors.push('Câmera, resolução, foco ou região mudou durante a captura');await bounded(p.task,16000,'Fila de reconstrução excedeu o prazo');item.frameData=p.frames;const result=await p.processor.request('finish',{duration:item.duration,confirmed:item.confirmed});
-  if(p.errors.length){result.valid=false;result.issues.push(...p.errors);result.volumeCm3=result.volumeRelative=null;result.dimensions=null;result.vertices=[];result.faces=[];result.colors=[];}
-  if(item.recordingError||!item.blob){result.valid=false;result.issues.push(item.recordingError||'Vídeo não disponível');result.volumeCm3=result.volumeRelative=null;result.dimensions=null;result.vertices=[];result.faces=[];result.colors=[];}
-  item.model=result;item.analysisStatus=item.confirmed&&result.valid?'concluida':item.confirmed?'falha':'parcial';item.processingError=result.issues.join('; ')||null;item.skipped=p.skipped;item.rejected=p.rejected;
-  if(item.confirmed&&item.duration>0){$('turnSeconds').value=item.duration.toFixed(2);log('Tempo confirmado de giro atualizado para a próxima análise: '+item.duration.toFixed(2)+' s');}
-  showModel(result);$('phase').textContent=item.analysisStatus==='concluida'?'Concluída':item.analysisStatus==='parcial'?'Captura parcial':'Captura salva · revisar modelo';$('modelBadge').textContent=result.valid?'FINAL':'NÃO VALIDADO';$('modelMessage').textContent=result.valid?(result.units==='cm'?'Modelo calibrado · estimativa por silhuetas.':'Modelo relativo — sem escala física. Projeção ortográfica aproximada.'):(item.processingError||'Modelo indisponível');
- }catch(e){item.processingError=e.message;item.frameData=p.frames;selectedModel=null;renderModel();$('modelBadge').textContent='INDISPONÍVEL';$('modelMessage').textContent=e.message+' · vídeo preservado.';}finally{p.processor.close();if(currentPipeline===p)currentPipeline=null;}
+ const p=r.pipeline,deadline=r.endClock+FINALIZATION_BUDGET_MS;
+ $('modelBadge').textContent='PROCESSANDO';
+ $('modelMessage').textContent='Finalizando reconstrução 3D…';
+ try{
+  if(!p)throw Error(item.processingError||'Reconstrução não iniciada');
+  if(!sameSignature(p.config.signature,currentSignature()))p.errors.push('Câmera, resolução, foco ou região mudou durante a captura');
+  const timeoutMessage='A reconstrução ultrapassou a janela de 20 s após a captura.';
+  await bounded(p.task,finalizationTimeRemaining(deadline),timeoutMessage);
+  item.frameData=p.frames.slice();
+  let result;
+  try{
+   result=await p.processor.request('finish',{duration:item.duration,confirmed:item.confirmed},[],finalizationTimeRemaining(deadline));
+  }catch(e){
+   if(e.message==='Tempo esgotado no processamento de finish')throw Error(timeoutMessage);
+   throw e;
+  }
+  finalizationTimeRemaining(deadline);
+  if(p.errors.length)result.issues.push(...p.errors);
+  if(item.recordingError||!item.blob)result.issues.push(item.recordingError||'Vídeo não disponível');
+  if(result.issues.length){
+   result.valid=false;result.volumeCm3=result.volumePx3=result.volumeRelative=null;result.dimensions=null;result.vertices=[];result.faces=[];result.colors=[];
+  }
+  item.model=result;item.analysisStatus=result.valid?'concluida':item.analysisStatus;item.processingError=result.issues.join('; ')||null;
+  if(item.confirmed&&item.duration>0){$('turnSeconds').value=item.duration.toFixed(2);log('Tempo de giro para próxima análise: '+item.duration.toFixed(2)+' s');}
+  showModel(result);
+  $('modelBadge').textContent=result.valid?'FINAL':'NÃO VALIDADO';
+  $('modelMessage').textContent=result.valid
+   ?result.units==='cm'?'Estimativa calibrada por silhuetas.':'Estimativa ortográfica em px³ equivalentes na resolução original da câmera.'
+   :item.processingError||'Modelo indisponível';
+ }catch(e){
+  item.processingError=e.message;selectedModel=null;renderModel();
+  $('modelBadge').textContent='INDISPONÍVEL';
+  $('modelMessage').textContent=e.message;
+ }finally{
+  if(p){
+   p.processor.close();
+   item.frameData=p.frames.slice();item.skipped=p.skipped;item.rejected=p.rejected;
+   if(currentPipeline===p)currentPipeline=null;
+  }
+  showFinalSilhouette(item);
+  item.finalizationMs=Math.max(0,Math.round(performance.now()-r.endClock));
+  $('finalizationTime').textContent='Resultado exibido '+fmt(item.finalizationMs/1000,1)+' s após o fim da captura.';
+ }
 }
-function showModel(m){selectedModel=m;renderModel();$('volume').textContent=fmt(m.volumeCm3??m.volumeRelative);$('units').textContent=m.units==='cm'?'cm³ · '+(m.provisional?'provisório':'calibrado'):'u.rel.³ · sem escala física';$('dimensions').textContent=m.dimensions?m.dimensions.map(v=>fmt(v,2)).join(' × ')+' '+m.units:'—';$('frameCount').textContent=m.frames+' imagens';$('exportModel').disabled=m.provisional||!m.valid;$('texture').textContent='Cinza · média '+fmt(m.texture.mean,1)+' · DP '+fmt(m.texture.std,1)+' · contraste '+fmt(m.texture.contrast,2)+' · rugosidade visual '+fmt(m.texture.roughness,2)+' u.a. (influenciada pela iluminação)';}
+function showModel(m){selectedModel=m;renderModel();$('volume').textContent=fmt(m.volumeCm3??m.volumePx3??m.volumeRelative,m.units==='px'?0:3);$('units').textContent=m.units==='cm'?'cm³ · estimativa calibrada':m.units==='px'?'px³ equivalentes · resolução da câmera':'u.rel.³ · sem escala física';$('dimensions').textContent=m.dimensions?m.dimensions.map(v=>fmt(v,2)).join(' × ')+' '+m.units:'—';$('frameCount').textContent=m.frames+' imagens';$('exportModel').disabled=m.provisional||!m.valid;$('texture').textContent='Cinza · média '+fmt(m.texture.mean,1)+' · DP '+fmt(m.texture.std,1)+' · contraste '+fmt(m.texture.contrast,2)+' · rugosidade visual '+fmt(m.texture.roughness,2)+' u.a. (influenciada pela iluminação)';}
 function renderModel(){const c=$('model'),ctx=c.getContext('2d');ctx.clearRect(0,0,c.width,c.height);const m=selectedModel;if(!m?.vertices?.length){ctx.fillStyle=getComputedStyle(document.documentElement).getPropertyValue('--muted').trim();ctx.font='16px system-ui';ctx.textAlign='center';ctx.fillText('Aguardando silhuetas da amostra',c.width/2,c.height/2);return;}
  const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];for(const p of m.vertices)for(let k=0;k<3;k++){min[k]=Math.min(min[k],p[k]);max[k]=Math.max(max[k],p[k]);}const mid=min.map((v,i)=>(v+max[i])/2),factor=c.height*.75/Math.max(...max.map((v,i)=>v-min[i]),.001)*zoom,cy=Math.cos(viewYaw),sy=Math.sin(viewYaw),cp=Math.cos(viewPitch),sp=Math.sin(viewPitch);
  const projected=m.vertices.map(p=>{const x=p[0]-mid[0],y=p[1]-mid[1],z=p[2]-mid[2],rx=x*cy-y*sy,ry=x*sy+y*cy;return [c.width/2+rx*factor,c.height/2-(z*cp-ry*sp)*factor,ry*cp+z*sp];});
- const stride=m.provisional?Math.max(1,Math.ceil(m.faces.length/12000)):1,faces=[];for(let i=0;i<m.faces.length;i+=stride){const f=m.faces[i];faces.push({f,i,z:f.reduce((s,k)=>s+projected[k][2],0)/3});}faces.sort((a,b)=>a.z-b.z);
+ const stride=Math.max(1,Math.ceil(m.faces.length/12000)),faces=[];for(let i=0;i<m.faces.length;i+=stride){const f=m.faces[i];faces.push({f,i,z:f.reduce((s,k)=>s+projected[k][2],0)/3});}faces.sort((a,b)=>a.z-b.z);
  for(const {f,i}of faces){const p=f.map(k=>projected[k]),g=Math.max(25,Math.min(235,m.colors[i]||100));ctx.fillStyle=`rgb(${g},${g},${g})`;ctx.beginPath();ctx.moveTo(p[0][0],p[0][1]);ctx.lineTo(p[1][0],p[1][1]);ctx.lineTo(p[2][0],p[2][1]);ctx.closePath();ctx.fill();}
 }
 $('model').onpointerdown=e=>{modelDrag=[e.clientX,e.clientY];$('model').setPointerCapture(e.pointerId);};$('model').onpointermove=e=>{if(!modelDrag)return;viewYaw+=(e.clientX-modelDrag[0])*.01;viewPitch+=(e.clientY-modelDrag[1])*.01;modelDrag=[e.clientX,e.clientY];renderModel();};$('model').onpointerup=$('model').onpointercancel=()=>modelDrag=null;$('model').onwheel=e=>{e.preventDefault();zoom=Math.max(.4,Math.min(3,zoom*Math.exp(-e.deltaY*.001)));renderModel();};$('resetModel').onclick=()=>{zoom=1;viewYaw=-.6;viewPitch=.35;renderModel();};
-function rowOf(item){const m=item.model,valid=item.analysisStatus==='concluida'&&m?.valid;return {fid:item.fid||item.sample,id:item.id,started:item.started,finished:item.finished,duration_s:item.duration,status:item.analysisStatus||'parcial',mode:item.context?.config.kind||'relative',volume_relative:valid?m.volumeRelative:null,volume_cm3:valid?m.volumeCm3:null,width:valid?m.dimensions?.[0]:null,depth:valid?m.dimensions?.[1]:null,height:valid?m.dimensions?.[2]:null,units:valid?m.units:null,gray_mean:valid?(m.texture?.mean??null):null,gray_std:valid?(m.texture?.std??null):null,contrast:valid?(m.texture?.contrast??null):null,visual_roughness:valid?(m.texture?.roughness??null):null,frames:item.frameData?.length||0,si_threshold:0,calibration_id:item.context?.config.calibrationId||null,max_angular_gap_deg:m?.maxGapDegrees??null,angle_source:item.context?.angleSource||null,quality:valid?'Modelo validado por cobertura e integridade':'Não usar como medição concluída',processing_error:item.processingError||(item.analysisStatus!=='concluida'?item.reason:null)};}
+function rowOf(item){const m=item.model,valid=item.analysisStatus==='concluida'&&m?.valid;return {fid:item.fid||item.sample,id:item.id,started:item.started,finished:item.finished,duration_s:item.duration,status:item.analysisStatus||'parcial',mode:item.context?.config.kind||'relative',volume_relative:valid?m.volumeRelative:null,volume_px3:valid?(m.volumePx3??null):null,finalization_ms:item.finalizationMs??null,volume_cm3:valid?m.volumeCm3:null,width:valid?m.dimensions?.[0]:null,depth:valid?m.dimensions?.[1]:null,height:valid?m.dimensions?.[2]:null,units:valid?m.units:null,gray_mean:valid?(m.texture?.mean??null):null,gray_std:valid?(m.texture?.std??null):null,contrast:valid?(m.texture?.contrast??null):null,visual_roughness:valid?(m.texture?.roughness??null):null,frames:item.frameData?.length||0,si_threshold:0,calibration_id:item.context?.config.calibrationId||null,max_angular_gap_deg:m?.maxGapDegrees??null,angle_source:item.context?.angleSource||null,quality:valid?'Modelo validado por cobertura e integridade':'Não usar como medição concluída',processing_error:item.processingError||(item.analysisStatus!=='concluida'?item.reason:null)};}
 async function database(){return new Promise((resolve,reject)=>{const q=indexedDB.open('PhenoSpinStudio3',1);q.onupgradeneeded=()=>{q.result.createObjectStore('analyses',{keyPath:'id'});q.result.createObjectStore('records',{keyPath:'id'});};q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});}
 async function saveLast(item){const db=await database();try{await new Promise((resolve,reject)=>{const t=db.transaction(['analyses','records'],'readwrite');t.objectStore('analyses').put(item);t.objectStore('records').put(rowOf(item));t.oncomplete=resolve;t.onerror=()=>reject(t.error);t.onabort=()=>reject(t.error);});records=records.filter(r=>r.id!==item.id);records.unshift(rowOf(item));renderHistory();}finally{db.close();}}
 async function getAnalysis(id){const db=await database();try{return await new Promise((resolve,reject)=>{const q=db.transaction('analyses').objectStore('analyses').get(id);q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});}finally{db.close();}}
 async function restore(){try{const db=await database();records=await new Promise((resolve,reject)=>{const q=db.transaction('records').objectStore('records').getAll();q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});db.close();records.sort((a,b)=>b.started.localeCompare(a.started));renderHistory();}catch(e){log('Histórico: '+e.message);}}
-function renderHistory(){$('historyRows').replaceChildren();for(const r of records){const tr=document.createElement('tr');for(const v of [r.fid,new Date(r.started).toLocaleString('pt-BR'),r.status,finite(r.volume_cm3)?fmt(r.volume_cm3)+' cm³':finite(r.volume_relative)?fmt(r.volume_relative)+' u.rel.³':'—']){const td=document.createElement('td');td.textContent=v;tr.append(td);}const td=document.createElement('td'),b=document.createElement('button');b.textContent='Abrir';b.onclick=guard(async()=>{if(run||finishing)throw Error('Aguarde o fim da análise');last=await getAnalysis(r.id);if(last.model)showModel(last.model);else{selectedModel=null;renderModel();}$('modelBadge').textContent=last.model?.valid?'FINAL':'NÃO VALIDADO';$('modelMessage').textContent=last.processingError||'Modelo recuperado do histórico.';$('result').textContent=r.fid+' · '+r.status+' · '+r.id;controls();});td.append(b);tr.append(td);$('historyRows').append(tr);}}
-function exportRows(){return records.length?records:last?[rowOf(last)]:[];}
+function renderHistory(){$('historyRows').replaceChildren();for(const r of records){const tr=document.createElement('tr');for(const v of [r.fid,new Date(r.started).toLocaleString('pt-BR'),r.status,finite(r.volume_cm3)?fmt(r.volume_cm3)+' cm³':finite(r.volume_px3)?fmt(r.volume_px3,0)+' px³':finite(r.volume_relative)?fmt(r.volume_relative)+' u.rel.³':'—']){const td=document.createElement('td');td.textContent=v;tr.append(td);}const td=document.createElement('td'),b=document.createElement('button');b.textContent='Abrir';b.onclick=guard(async()=>{if(run||finishing)throw Error('Aguarde o fim da análise');last=await getAnalysis(r.id);resetAnalysisDisplay();showFinalSilhouette(last);if(finite(last.finalizationMs))$('finalizationTime').textContent='Processamento final: '+fmt(last.finalizationMs/1000,1)+' s.';if(last.model)showModel(last.model);else{selectedModel=null;renderModel();}$('modelBadge').textContent=last.model?.valid?'FINAL':'NÃO VALIDADO';$('modelMessage').textContent=last.processingError||'Modelo recuperado do histórico.';$('result').textContent=r.fid+' · '+r.status+' · '+r.id;controls();});td.append(b);tr.append(td);$('historyRows').append(tr);}}
+function exportRows(){return last&&!records.some(r=>r.id===last.id)?[rowOf(last),...records]:records;}
 $('excel').onclick=guard(async()=>{if(run||finishing)throw Error('Aguarde a captura terminar');PVFiles.download(PVFiles.xlsx(exportRows()),'PhenoSpin_analises.xlsx');});
 $('csv').onclick=guard(async()=>{if(run||finishing)throw Error('Aguarde a captura terminar');const escape=v=>'"'+String(v??'').replace(/^[=+@-]/,"'$&").replace(/"/g,'""')+'"',fields=PVFiles.fields,text=[fields,...exportRows().map(r=>fields.map(k=>r[k]))].map(row=>row.map(escape).join(';')).join('\r\n');PVFiles.download(new Blob(['\ufeff'+text],{type:'text/csv;charset=utf-8'}),'PhenoSpin_analises.csv');});
 function objText(m){return ['# PhenoSpin Visual Hull; units '+m.units,'# Grayscale measured from projected image samples',...m.vertices.map(p=>'v '+p.map(v=>v*m.meshScale).join(' ')),...m.faces.map(f=>'f '+f.map(i=>i+1).join(' '))].join('\n');}
@@ -524,7 +600,7 @@ $('saveScale').onclick=guard(async()=>{if(run||finishing)throw Error('Aguarde a 
 function validatePerspective(data){const c=data.calibration,p=data.pose,mat=(m,n)=>Array.isArray(m)&&m.length===n&&m.every(r=>Array.isArray(r)&&r.length===n&&r.every(finite)),vec=(v,n)=>Array.isArray(v)&&v.length===n&&v.every(finite);if(!c||!p||!mat(c.K,3)||!vec(c.dist,5)||!mat(p.R,3)||!vec(p.t,3)||!vec(p.origin,3)||!(c.width>0&&c.height>0&&c.K[0][0]>0&&c.K[1][1]>0)||!c.camera_label)throw Error('JSON de geometria incompleto ou inválido');for(let i=0;i<3;i++)for(let j=0;j<3;j++)if(Math.abs(p.R[i].reduce((s,v,k)=>s+v*p.R[j][k],0)-+(i===j))>.01)throw Error('Rotação de referência inválida');const R=p.R,det=R[0][0]*(R[1][1]*R[2][2]-R[1][2]*R[2][1])-R[0][1]*(R[1][0]*R[2][2]-R[1][2]*R[2][0])+R[0][2]*(R[1][0]*R[2][1]-R[1][1]*R[2][0]);if(Math.abs(det-1)>.01||c.K[2][0]!==0||c.K[2][1]!==0||c.K[2][2]!==1||c.K[0][1]!==0||c.K[1][0]!==0||p.t[2]<=0)throw Error('Geometria de projeção inválida');const s=currentSignature();if(s.width!==c.width||s.height!==c.height||s.label!==c.camera_label)throw Error('Câmera/resolução diferente da calibração importada');return {kind:'perspective',calibration:c,pose:p};}
 $('calFile').onchange=guard(async()=>{if(run||finishing)throw Error('Aguarde a captura terminar');if(!cameraReady())throw Error('Abra a câmera antes de importar');const f=$('calFile').files[0];if(!f)return;if(f.size>5e6)throw Error('JSON excessivo');const data=JSON.parse(await f.text());if(data.signature&&data.parameters){if(!sameSignature(data.signature,currentSignature()))throw Error('Calibração incompatível com câmera/região');if(data.parameters.kind==='perspective')validatePerspective(data.parameters);else if(data.parameters.kind!=='scale'||!finite(data.parameters.cmPerUnit)||data.parameters.cmPerUnit<=0)throw Error('Escala inválida');cal=data;}else cal={id:crypto.randomUUID(),created:new Date().toISOString(),signature:currentSignature(),parameters:validatePerspective(data)};$('calConfirmed').checked=false;localStorage.setItem('phenospin3cal',JSON.stringify(cal));showCalibration();});
 $('clearCal').onclick=()=>{if(run||finishing)return;cal=null;$('calConfirmed').checked=false;localStorage.removeItem('phenospin3cal');showCalibration();};$('calConfirmed').onchange=showCalibration;$('exportCal').onclick=()=>{if(cal)PVFiles.download(PVFiles.json(cal),'PhenoSpin_calibracao.json');};
-const baseControls=controls;controls=function(){baseControls();const busy=!!run||!!finishing;$('package').disabled=!last||busy;for(const id of ['roiMode','roiReset','markScale','saveScale','clearCal','calFile','calConfirmed','referenceCm','radiusMm','heightMm','turnSeconds','targetFrames','gridSize','qr'])$(id).disabled=busy;$('phase').textContent=finishing?'Finalizando':run?'Capturando':stopRequired?'Aguardando confirmação de STOP':cameraReady()&&connected?(last?.analysisStatus==='concluida'?'Concluída · pronta para próxima':'Pronto'):connecting?'Conectando':'Conectar equipamentos';};
+const baseControls=controls;controls=function(){baseControls();const busy=!!run||!!finishing;$('package').disabled=!last||busy;for(const id of ['viewSI','roiMode','roiReset','markScale','saveScale','clearCal','calFile','calConfirmed','referenceCm','radiusMm','heightMm','turnSeconds','targetFrames','gridSize','qr'])$(id).disabled=busy;$('phase').textContent=finishing?'Finalizando':run?'Capturando':stopRequired?'Aguardando confirmação de STOP':cameraReady()&&connected?(last?.analysisStatus==='concluida'?'Concluída · pronta para próxima':'Pronto'):connecting?'Conectando':'Conectar equipamentos';};
 try{cal=JSON.parse(localStorage.getItem('phenospin3cal')||'null');const savedROI=cal?.signature?.roi;if(Array.isArray(savedROI)&&savedROI.length===4&&savedROI.every(v=>finite(v)&&v>=0&&v<=1)&&savedROI[2]-savedROI[0]>=.1&&savedROI[3]-savedROI[1]>=.1)roi=[...savedROI];}catch{}$('calConfirmed').checked=false;
 $('video').addEventListener('loadedmetadata',()=>{$('cameraView').style.aspectRatio=$('video').videoWidth+'/'+$('video').videoHeight;drawROI();showCalibration();controls();});
 $('compatibility').textContent=[!isSecureContext?'Abra em HTTPS ou localhost se os dispositivos forem bloqueados.':'',!navigator.bluetooth?'Web Bluetooth não disponível: use um navegador compatível.':'',!navigator.mediaDevices?.getUserMedia?'API da câmera indisponível.':'',!window.MediaRecorder?'Gravação não suportada.':''].filter(Boolean).join(' ');
