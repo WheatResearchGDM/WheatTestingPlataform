@@ -1,4 +1,4 @@
-<!doctype html><html lang="pt-BR" data-theme="normal"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PhenoSpin Studio 3.6</title><meta name="color-scheme" content="light dark"><script>
+<!doctype html><html lang="pt-BR" data-theme="normal"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PhenoSpin Studio 3.7</title><meta name="color-scheme" content="light dark"><script>
 (() => {
   const key = 'phenospin-studio.theme';
   const root = document.documentElement;
@@ -167,7 +167,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin:20px 0}
 
 </style></head><body><header class="top">
 <div class="top-inner">
-  <div class="brand"><b class="mark" aria-hidden="true">P</b><div><h1>PhenoSpin <span>Studio 3.6</span></h1><small>PROJETO PÃO · AQUISIÇÃO E ANÁLISE</small></div></div>
+  <div class="brand"><b class="mark" aria-hidden="true">P</b><div><h1>PhenoSpin <span>Studio 3.7</span></h1><small>PROJETO PÃO · AQUISIÇÃO E ANÁLISE</small></div></div>
   <div class="top-actions">
     <div class="theme-picker" id="themePicker" role="group" aria-label="Tema da interface">
       <button type="button" data-theme-option="normal" aria-pressed="true">Normal</button>
@@ -178,7 +178,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin:20px 0}
 </div>
 </header>
 <main>
-<div id="compatibility" class="help"></div><div id="status" role="status">Conecte a câmera e a mesa para começar.</div>
+<div id="compatibility" class="help"></div><div id="status" role="status">Preparando câmera e mesa giratória…</div>
 <section class="connections"><div><span class="step" aria-hidden="true"></span><b>Câmera</b><select id="camera" aria-label="Câmera"><option value="">Câmera padrão</option></select><button id="openCamera">Abrir câmera</button><small id="cameraState">Desligada</small></div><div><span class="step" aria-hidden="true"></span><b>Mesa giratória</b><button id="connect">Conectar Bluetooth</button><button id="disconnect" class="quiet">Desconectar</button><small id="bleState">Desconectada</small><div class="rotation-control"><label for="rotationSpeed">Velocidade do giro</label><select id="rotationSpeed" aria-describedby="rotationHint"><option value="900">Rápida</option><option value="1200" selected>Normal</option><option value="1800">Lenta</option><option value="2500">Detalhada</option><option value="custom">Personalizada</option></select><small id="rotationHint" aria-live="polite"></small></div></div><section class="scanner-card" aria-labelledby="scannerTitle">
   <h2 id="scannerTitle">Ajustes do scanner</h2>
   <div class="scanner-grid">
@@ -204,7 +204,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin:20px 0}
 <div class="cardhead"><h2 id="historyTitle">Planilha de medições</h2><div class="toolbar"><button type="button" id="excel">Baixar Excel</button><button type="button" id="csv">Baixar CSV</button></div></div>
 <p class="help">Uma linha por medição. FIDs repetidos mantêm registros separados. Horários de Brasília.</p>
 <div class="tablewrap"><table><thead><tr><th scope="col">FID</th><th scope="col">Início da medição</th><th scope="col">Fim da medição</th><th scope="col">Status</th><th scope="col">Volume</th><th scope="col">Abrir</th></tr></thead><tbody id="historyRows"></tbody></table></div></section>
-<details class="card"><summary>Diagnóstico</summary><pre id="log"></pre><button id="downloadLog">Baixar diagnóstico</button></details><footer>PhenoSpin Studio 3.6 · Processamento local · SI &gt; 0,00</footer>
+<details class="card"><summary>Diagnóstico</summary><pre id="log"></pre><button id="downloadLog">Baixar diagnóstico</button></details><footer>PhenoSpin Studio 3.7 · Processamento local · SI &gt; 0,00</footer>
 <script id="workerSource" type="text/plain">'use strict';
 const HullCore=(()=>{
 function segment(rgba,w,h,roi,settings={}){
@@ -325,34 +325,148 @@ const events=[];
 function log(message){events.push({time:new Date().toISOString(),message});$('log').textContent=events.slice(-150).map(x=>x.time.slice(11,19)+'  '+x.message).join('\n');$('log').scrollTop=$('log').scrollHeight;}
 function status(message){$('status').textContent=message;log(message);}
 function cameraReady(){return stream?.getVideoTracks().some(t=>t.readyState==='live')&&$('video').readyState>=2;}
-function controls(){const busy=!!run||!!finishing;$('start').disabled=busy||!connected||!cameraReady()||stopRequired||!!pendingStop;for(const id of ['connect','disconnect','camera','openCamera','rotationSpeed','delay','timeout','sample'])$(id).disabled=busy||connecting||cameraOpening;$('snapshot').disabled=!cameraReady()||busy;$('download').disabled=!last?.blob;$('package').disabled=!last?.blob;}
+function controls(){const busy=!!run||!!finishing;$('start').disabled=busy||connecting||cameraOpening||!connected||!cameraReady()||stopRequired||!!pendingStop;for(const id of ['connect','disconnect'])$(id).disabled=busy||connecting;for(const id of ['camera','openCamera'])$(id).disabled=busy||cameraOpening;for(const id of ['rotationSpeed','delay','timeout','sample'])$(id).disabled=busy;$('snapshot').disabled=!cameraReady()||busy;$('download').disabled=!last?.blob;$('package').disabled=!last?.blob;}
 function guard(fn){return async()=>{try{await fn();}catch(e){status(e.message);}finally{controls();}};}
 function bounded(promise,ms,message){return new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error(message)),ms);Promise.resolve(promise).then(v=>{clearTimeout(timer);resolve(v);},e=>{clearTimeout(timer);reject(e);});});}
-async function openCamera(){
- if(run||finishing||cameraOpening)return;cameraOpening=true;controls();
- try{const selected=$('camera').value;if(cameraReady()&&(!selected||stream.getVideoTracks()[0].getSettings().deviceId===selected)){await $('video').play();return;}
+function rememberedDevice(key){
+ try{return localStorage.getItem(key)||'';}catch{return '';}
+}
+function rememberDevice(key,id){
+ if(id)try{localStorage.setItem(key,id);}catch{}
+}
+const tableDeviceKey='phenospin.table-device';
+function webcamPriority(label=''){
+ if(/virtual|obs camera|snap camera|manycam|droidcam/i.test(label))return -1;
+ if(/\bc\s?922\b/i.test(label))return 3;
+ if(/integrated|integrad[ao]|built.in|facetime|truevision|easycamera|internal/i.test(label))return 0;
+ if(/logi(?:tech)?|webcam|usb (?:camera|video)|brio|razer kiyo|elgato|averMedia/i.test(label))return 2;
+ return 0;
+}
+function preferredCamera(cameras){
+ return cameras.reduce((best,current)=>current.deviceId&&webcamPriority(current.label)>webcamPriority(best?.label)?current:best,null);
+}
+async function listCameras(){
+ try{return (await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');}
+ catch(e){log('Lista de câmeras: '+e.message);return [];}
+}
+function requestCamera(id){
+ return navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30},...(id?{deviceId:{exact:id}}:{})},audio:false});
+}
+async function useCamera(next){
+ const previous=stream,video=$('video');stream=next;video.srcObject=next;
+ try{await video.play();}catch(e){next.getTracks().forEach(track=>track.stop());stream=previous;video.srcObject=previous;throw e;}
+ previous?.getTracks().forEach(track=>track.stop());
+ next.getVideoTracks()[0].addEventListener('ended',()=>{
+  if(stream!==next)return;
+  $('cameraState').textContent='Câmera desconectada';
+  if(run)void finish('Câmera desconectada',true);
+  controls();recoverCamera();
+ });
+}
+let manualCameraId='';
+async function openCamera(automatic=false){
+ if(run||finishing||cameraOpening)return;
  if(!navigator.mediaDevices?.getUserMedia)throw Error('Câmera indisponível neste navegador. Abra no Edge ou Chrome.');
- const next=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30},...(selected?{deviceId:{exact:selected}}:{})},audio:false});
- const previous=stream;stream=next;$('video').srcObject=next;
- try{await $('video').play();}catch(e){next.getTracks().forEach(t=>t.stop());stream=previous;$('video').srcObject=previous;throw e;}
- previous?.getTracks().forEach(t=>t.stop());const track=next.getVideoTracks()[0];
- track.addEventListener('ended',()=>{if(stream!==next)return;$('cameraState').textContent='Câmera desconectada';if(run)void finish('Câmera desconectada',true);controls();recoverCamera();});
- try{const cameras=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');$('camera').replaceChildren(...cameras.map(d=>new Option(d.label||'Câmera',d.deviceId)));$('camera').value=track.getSettings().deviceId||selected;}catch(e){log('Lista de câmeras: '+e.message);}
- $('cameraState').textContent='Ativa · '+track.label;clearTimeout(cameraRetry);status('Câmera pronta. Ela permanece aberta entre operações.');
+ cameraOpening=true;$('cameraState').textContent='Abrindo câmera…';controls();
+ try{
+  let cameras=await listCameras(),failedCamera='';
+  const manual=automatic&&manualCameraId&&cameras.some(d=>d.deviceId===manualCameraId)?manualCameraId:'';
+  const selected=automatic?manual||preferredCamera(cameras)?.deviceId||'':$('camera').value;
+  const existing=stream?.getVideoTracks()[0];
+  if(!cameraReady()||(selected&&existing?.getSettings().deviceId!==selected)){
+   let next;
+   try{next=await requestCamera(selected);}
+   catch(e){
+    if(!automatic||!selected||!['NotFoundError','NotReadableError','OverconstrainedError','AbortError'].includes(e.name))throw e;
+    failedCamera=selected;log('Webcam preferida: '+e.message);
+    if(!cameraReady())next=await requestCamera('');
+   }
+   if(next)await useCamera(next);
+  }
+  cameras=await listCameras();
+  let track=stream.getVideoTracks()[0];
+  const preferred=preferredCamera(cameras);
+  if(automatic&&!manual&&preferred&&preferred.deviceId!==failedCamera&&preferred.deviceId!==track.getSettings().deviceId&&webcamPriority(preferred.label)>webcamPriority(track.label)){
+   try{await useCamera(await requestCamera(preferred.deviceId));track=stream.getVideoTracks()[0];}
+   catch(e){log('Webcam externa indisponível; câmera atual mantida: '+e.message);}
+  }
+  if(cameras.length)$('camera').replaceChildren(...cameras.map(d=>new Option(d.label||'Câmera',d.deviceId)));
+  $('camera').value=track.getSettings().deviceId||selected;
+  $('cameraState').textContent='Ativa · '+(track.label||'Câmera');
+  if(!automatic&&selected)manualCameraId=track.getSettings().deviceId||selected;
+  clearTimeout(cameraRetry);status('Câmera pronta. Ela permanece aberta entre operações.');
+ }catch(e){
+  $('cameraState').textContent=cameraReady()?'Ativa · '+stream.getVideoTracks()[0].label:
+   ['NotAllowedError','SecurityError'].includes(e.name)?'Autorize a câmera no navegador':'Câmera indisponível · use Abrir câmera';
+  throw e;
  }finally{cameraOpening=false;controls();}
 }
-function recoverCamera(){clearTimeout(cameraRetry);cameraRetry=setTimeout(async()=>{if(run||finishing){recoverCamera();return;}try{await openCamera();}catch(e){log('Reconexão da câmera: '+e.message);if(!['NotAllowedError','SecurityError'].includes(e.name))recoverCamera();}},3000);}
-async function establish(){
- const target=device,server=await target.gatt.connect(),service=await server.getPrimaryService(SERVICE);const command=await service.getCharacteristic(RX),next=await service.getCharacteristic(TX);tx?.removeEventListener('characteristicvaluechanged',notification);tx=next;bleBuffer='';decoder=new TextDecoder();tx.addEventListener('characteristicvaluechanged',notification);await tx.startNotifications();if(device!==target||intentional||!target.gatt.connected)throw Error('Conexão cancelada.');rx=command;connected=true;$('bleState').textContent='Conectada · '+device.name;controls();
+function recoverCamera(){
+ clearTimeout(cameraRetry);
+ cameraRetry=setTimeout(async()=>{
+  if(run||finishing){recoverCamera();return;}
+  try{await openCamera(true);}
+  catch(e){log('Reconexão da câmera: '+e.message);if(!['NotAllowedError','SecurityError'].includes(e.name))recoverCamera();}
+ },2500);
 }
-async function connect(){
- if(connecting||run||finishing)return;if(connected&&device?.gatt.connected)return;
+async function establish(){
+ const target=device,server=await bounded(target.gatt.connect(),8000,'A mesa não respondeu à conexão Bluetooth.');
+ const service=await bounded(server.getPrimaryService(SERVICE),3000,'Serviço Bluetooth da mesa indisponível.');
+ const command=await bounded(service.getCharacteristic(RX),3000,'Canal de comando da mesa indisponível.');
+ const next=await bounded(service.getCharacteristic(TX),3000,'Canal de notificações da mesa indisponível.');
+ if(device!==target||intentional||!target.gatt.connected)throw Error('Conexão cancelada.');
+ tx?.removeEventListener('characteristicvaluechanged',notification);tx=next;bleBuffer='';decoder=new TextDecoder();
+ tx.addEventListener('characteristicvaluechanged',notification);await bounded(tx.startNotifications(),3000,'A mesa não ativou as notificações Bluetooth.');
+ if(device!==target||intentional||!target.gatt.connected)throw Error('Conexão cancelada.');
+ rx=command;connected=true;rememberDevice(tableDeviceKey,target.id);
+ $('bleState').textContent='Conectada · '+(target.name||'Mesa ESP32');controls();
+}
+function watchTable(next){
+ if(device===next)return;
+ const old=device;device=next;old?.gatt.disconnect();
+ next.addEventListener('gattserverdisconnected',()=>{
+  if(device!==next)return;
+  connected=false;rx=null;writeQueue=Promise.resolve();
+  if(run?.commandIssued&&!run.confirmed)stopRequired=true;
+  pendingStop?.reject(Error('Bluetooth caiu antes da confirmação de STOP.'));
+  $('bleState').textContent='Desconectada';log('Bluetooth desconectado');
+  if(run)void finish('Conexão Bluetooth perdida',false);
+  controls();if(!intentional)reconnect();
+ });
+}
+function preferredTable(devices){
+ const eligible=devices.filter(d=>d.gatt);
+ const remembered=rememberedDevice(tableDeviceKey);
+ const saved=eligible.find(d=>remembered&&d.id===remembered);
+ const known=eligible.filter(d=>/^ESP32_Mesa/i.test(d.name||''));
+ return saved||(known.length===1?known[0]:null);
+}
+async function connect(automatic=false){
+ if(connecting||run||finishing||connected&&device?.gatt.connected)return;
+ const bluetooth=navigator.bluetooth;
+ if(!bluetooth){
+  $('bleState').textContent='Bluetooth indisponível neste navegador';
+  if(!automatic)throw Error('Bluetooth indisponível. Use Edge ou Chrome.');
+  return;
+ }
+ if(automatic&&typeof bluetooth.getDevices!=='function'){
+  $('bleState').textContent='Use Conectar Bluetooth para autorizar a mesa';
+  return;
+ }
  connecting=true;intentional=false;clearTimeout(retry);controls();
- try{if(!navigator.bluetooth)throw Error('Bluetooth indisponível. Use Edge ou Chrome.');
- const next=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'ESP32_Mesa'},{services:[SERVICE]}],optionalServices:[SERVICE]});
- if(device!==next){const old=device;device=next;old?.gatt.disconnect();device.addEventListener('gattserverdisconnected',()=>{if(device!==next)return;connected=false;rx=null;writeQueue=Promise.resolve();if(run?.commandIssued&&!run.confirmed)stopRequired=true;pendingStop?.reject(Error('Bluetooth caiu antes da confirmação de STOP.'));$('bleState').textContent='Desconectada';log('Bluetooth desconectado');if(run)void finish('Conexão Bluetooth perdida',false);controls();if(!intentional)reconnect();});}
- await establish();if(stopRequired)await stopAndConfirm();status('Mesa conectada. Abra a câmera e inicie a operação conjunta.');
- }catch(e){throw e;}finally{connecting=false;controls();}
+ $('bleState').textContent=automatic?'Buscando mesa autorizada…':'Selecione a mesa ESP32';
+ try{
+  const next=automatic?preferredTable(await bounded(bluetooth.getDevices(),3000,'Busca de mesas autorizadas indisponível.')):
+   await bluetooth.requestDevice({filters:[{namePrefix:'ESP32_Mesa'},{services:[SERVICE]}],optionalServices:[SERVICE]});
+  if(!next){$('bleState').textContent='Use Conectar Bluetooth para autorizar ou selecionar a mesa';return;}
+  watchTable(next);
+  await establish();
+  if(stopRequired)await stopAndConfirm();
+  status(cameraReady()?'Câmera e mesa prontas.':'Mesa conectada · aguardando câmera.');
+ }catch(e){
+  if(!connected)$('bleState').textContent=automatic?'Mesa indisponível · use Conectar Bluetooth':'Conexão não concluída';
+  throw e;
+ }finally{connecting=false;controls();}
 }
 function reconnect(){clearTimeout(retry);if(intentional)return;retry=setTimeout(async()=>{if(intentional)return;if(run||finishing||connecting){reconnect();return;}connecting=true;controls();try{await establish();if(stopRequired)await stopAndConfirm();status('Bluetooth restabelecido.');}catch(e){log('Reconexão: '+e.message);if(!connected)reconnect();else status('Bluetooth restabelecido, mas STOP não foi confirmado. A nova rotação está bloqueada.');}finally{connecting=false;controls();}},3000);}
 function send(command,beforeWrite){
@@ -397,9 +511,13 @@ function notification(event){
   handleReply(bleBuffer.trim());bleBuffer='';
  }
 }
+function startHardware(){
+ void openCamera(true).catch(e=>log('Abertura automática da câmera: '+e.message));
+ void connect(true).catch(e=>log('Conexão automática da mesa: '+e.message));
+}
 function photo(){return new Promise((resolve,reject)=>{if(!cameraReady())return reject(Error('Câmera sem imagem.'));const c=document.createElement('canvas');c.width=$('video').videoWidth;c.height=$('video').videoHeight;c.getContext('2d').drawImage($('video'),0,0);c.toBlob(b=>b?resolve(b):reject(Error('Falha ao capturar foto.')),'image/jpeg',.92);});}
 async function start(){
- if(run||finishing)return;if(!$('sample').value.trim())throw Error('Informe o FID antes de iniciar.');if(!cameraReady()||!connected)throw Error('Abra a câmera e conecte a mesa.');if(stopRequired||pendingStop)throw Error('Confirme a parada da mesa antes de iniciar uma nova rotação.');
+ if(run||finishing||cameraOpening||connecting)return;if(!$('sample').value.trim())throw Error('Informe o FID antes de iniciar.');if(!cameraReady()||!connected)throw Error('Abra a câmera e conecte a mesa.');if(stopRequired||pendingStop)throw Error('Confirme a parada da mesa antes de iniciar uma nova rotação.');
  const capture=acquisitionConfig();
  const delay=Number($('delay').value),limit=Number($('timeout').value);if(!Number.isInteger(delay)||delay<900||delay>5000||!Number.isFinite(limit)||limit<10||limit>900)throw Error('Confira o intervalo por passo (900 a 5.000 µs) e o limite de espera.');
  if(capture.seconds*capture.turns>=limit)throw Error('Aumente o limite sem confirmação para acomodar o tempo previsto das voltas.');
@@ -447,7 +565,7 @@ $('disconnect').onclick=()=>{intentional=true;clearTimeout(retry);device?.gatt.d
 $('download').onclick=()=>{if(last?.blob)PVFiles.download(last.blob,base()+extension());};
 $('package').onclick=guard(async()=>{if(!last?.blob)return;const item=last,entries=[['video'+extension(item),await item.blob.arrayBuffer()]];for(const p of item.photos)entries.push([p.name,await p.blob.arrayBuffer()]);const {blob,photos,...metadata}=item;entries.push(['registro.json',JSON.stringify({...metadata,photos:photos.map(p=>p.name)},null,2)]);PVFiles.download(PVFiles.zip(entries),base(item)+'.zip');});
 $('snapshot').onclick=guard(async()=>PVFiles.download(await photo(),'foto_'+Date.now()+'.jpg'));$('downloadLog').onclick=()=>PVFiles.download(PVFiles.json(events),'diagnostico_operacao.json');
-window.addEventListener('beforeunload',e=>{if(run||finishing||stopRequired){e.preventDefault();e.returnValue='';}});document.addEventListener('visibilitychange',()=>{if(document.hidden&&run)log('Aba oculta: gravação segue; mantenha o computador ligado.');});navigator.mediaDevices?.addEventListener?.('devicechange',()=>{if(stream&&!cameraReady())recoverCamera();});controls();
+window.addEventListener('beforeunload',e=>{if(run||finishing||stopRequired){e.preventDefault();e.returnValue='';}});document.addEventListener('visibilitychange',()=>{if(document.hidden&&run)log('Aba oculta: gravação segue; mantenha o computador ligado.');});navigator.mediaDevices?.addEventListener?.('devicechange',()=>{if(stream||!cameraOpening)recoverCamera();});controls();
 
 </script><script>
 'use strict';
@@ -852,6 +970,7 @@ try{cal=JSON.parse(localStorage.getItem('phenospin3cal')||'null');const savedROI
 $('video').addEventListener('loadedmetadata',()=>{$('cameraView').style.aspectRatio=$('video').videoWidth+'/'+$('video').videoHeight;drawROI();showCalibration();controls();});
 $('compatibility').textContent=[!isSecureContext?'Abra em HTTPS ou localhost se os dispositivos forem bloqueados.':'',!navigator.bluetooth?'Web Bluetooth não disponível: use um navegador compatível.':'',!navigator.mediaDevices?.getUserMedia?'API da câmera indisponível.':'',!window.MediaRecorder?'Gravação não suportada.':''].filter(Boolean).join(' ');
 restore();renderModel();drawROI();controls();
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',startHardware,{once:true});else startHardware();
 
 function updateAnalysisSummary(item){const d=captureDiagnostics(item);$('result').textContent='FID '+(item.fid||item.sample)+' · '+(item.analysisStatus||'parcial')+' · '+(item.frameData?.length||0)+' quadros · '+(item.pixelEstimate?'Volume aproximado '+fmt(item.pixelEstimate.value,0)+' px³ · ':'')+d.frames_usable+' silhuetas utilizáveis · '+d.frames_at_roi_edge+' na borda · '+(item.processingError||(item.analysisStatus==='concluida'?'Captura e reconstrução concluídas.':item.reason||'Captura parcial.'));}
 
