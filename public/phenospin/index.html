@@ -263,12 +263,12 @@ g.PVFiles={zip,xlsx,crc32,stamp,safe,download,json,fields};
 </script><script>
 'use strict';
 const $=id=>document.getElementById(id),SERVICE='6e400001-b5a3-f393-e0a9-e50e24dcca9e',RX='6e400002-b5a3-f393-e0a9-e50e24dcca9e',TX='6e400003-b5a3-f393-e0a9-e50e24dcca9e';
-let stream=null,device=null,rx=null,tx=null,connected=false,connecting=false,intentional=false,retry=null,cameraRetry=null,cameraOpening=false,run=null,last=null,finishing=null,writeQueue=Promise.resolve(),bleBuffer='',decoder=new TextDecoder();
+let stream=null,device=null,rx=null,tx=null,connected=false,connecting=false,intentional=false,retry=null,cameraRetry=null,cameraOpening=false,run=null,last=null,finishing=null,writeQueue=Promise.resolve(),bleBuffer='',decoder=new TextDecoder(),pendingStop=null,stopRequired=false;
 const events=[];
 function log(message){events.push({time:new Date().toISOString(),message});$('log').textContent=events.slice(-150).map(x=>x.time.slice(11,19)+'  '+x.message).join('\n');$('log').scrollTop=$('log').scrollHeight;}
 function status(message){$('status').textContent=message;log(message);}
 function cameraReady(){return stream?.getVideoTracks().some(t=>t.readyState==='live')&&$('video').readyState>=2;}
-function controls(){const busy=!!run||!!finishing;$('start').disabled=busy||!connected||!cameraReady();for(const id of ['connect','disconnect','camera','openCamera','delay','timeout','sample'])$(id).disabled=busy||connecting||cameraOpening;$('snapshot').disabled=!cameraReady()||busy;$('download').disabled=!last?.blob;$('package').disabled=!last?.blob;}
+function controls(){const busy=!!run||!!finishing;$('start').disabled=busy||!connected||!cameraReady()||stopRequired||!!pendingStop;for(const id of ['connect','disconnect','camera','openCamera','delay','timeout','sample'])$(id).disabled=busy||connecting||cameraOpening;$('snapshot').disabled=!cameraReady()||busy;$('download').disabled=!last?.blob;$('package').disabled=!last?.blob;}
 function guard(fn){return async()=>{try{await fn();}catch(e){status(e.message);}finally{controls();}};}
 function bounded(promise,ms,message){return new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error(message)),ms);Promise.resolve(promise).then(v=>{clearTimeout(timer);resolve(v);},e=>{clearTimeout(timer);reject(e);});});}
 async function openCamera(){
@@ -293,62 +293,101 @@ async function connect(){
  connecting=true;intentional=false;clearTimeout(retry);controls();
  try{if(!navigator.bluetooth)throw Error('Bluetooth indisponível. Use Edge ou Chrome.');
  const next=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'ESP32_Mesa'},{services:[SERVICE]}],optionalServices:[SERVICE]});
- if(device!==next){const old=device;device=next;old?.gatt.disconnect();device.addEventListener('gattserverdisconnected',()=>{if(device!==next)return;connected=false;rx=null;writeQueue=Promise.resolve();$('bleState').textContent='Desconectada';log('Bluetooth desconectado');if(run)void finish('Conexão Bluetooth perdida',false);controls();if(!intentional)reconnect();});}
- await establish();status('Mesa conectada. Abra a câmera e inicie a operação conjunta.');
- }catch(e){connected=false;throw e;}finally{connecting=false;controls();}
+ if(device!==next){const old=device;device=next;old?.gatt.disconnect();device.addEventListener('gattserverdisconnected',()=>{if(device!==next)return;connected=false;rx=null;writeQueue=Promise.resolve();if(run?.commandIssued&&!run.confirmed)stopRequired=true;pendingStop?.reject(Error('Bluetooth caiu antes da confirmação de STOP.'));$('bleState').textContent='Desconectada';log('Bluetooth desconectado');if(run)void finish('Conexão Bluetooth perdida',false);controls();if(!intentional)reconnect();});}
+ await establish();if(stopRequired)await stopAndConfirm();status('Mesa conectada. Abra a câmera e inicie a operação conjunta.');
+ }catch(e){throw e;}finally{connecting=false;controls();}
 }
-function reconnect(){clearTimeout(retry);if(intentional)return;retry=setTimeout(async()=>{if(intentional)return;if(run||finishing||connecting){reconnect();return;}connecting=true;controls();try{await establish();await send('STOP');status('Bluetooth restabelecido. STOP enviado; confira a mesa antes de nova operação.');}catch(e){connected=false;log('Reconexão: '+e.message);reconnect();}finally{connecting=false;controls();}},3000);}
-function send(command){
+function reconnect(){clearTimeout(retry);if(intentional)return;retry=setTimeout(async()=>{if(intentional)return;if(run||finishing||connecting){reconnect();return;}connecting=true;controls();try{await establish();if(stopRequired)await stopAndConfirm();status('Bluetooth restabelecido.');}catch(e){log('Reconexão: '+e.message);if(!connected)reconnect();else status('Bluetooth restabelecido, mas STOP não foi confirmado. A nova rotação está bloqueada.');}finally{connecting=false;controls();}},3000);}
+function send(command,beforeWrite){
  const target=rx,targetDevice=device;
- const task=writeQueue.then(async()=>{if(!connected||!targetDevice?.gatt.connected||target!==rx)throw Error('Mesa desconectada.');const bytes=new TextEncoder().encode(command+'\n'),p=target.properties||{};log('TX '+command);
+ const task=writeQueue.then(async()=>{if(!connected||!targetDevice?.gatt.connected||target!==rx)throw Error('Mesa desconectada.');const bytes=new TextEncoder().encode(command+'\n'),p=target.properties||{};beforeWrite?.();log('TX '+command);
  // Same preference as the early UART implementation: acknowledged GATT write when available.
  if(p.write&&target.writeValueWithResponse)await target.writeValueWithResponse(bytes);else if(p.writeWithoutResponse&&target.writeValueWithoutResponse)await target.writeValueWithoutResponse(bytes);else if(target.writeValue)await target.writeValue(bytes);else throw Error('Bluetooth sem suporte de escrita.');
  });writeQueue=task.catch(()=>{});return task;
 }
+function stopAndConfirm(){
+ if(pendingStop)return pendingStop.task;
+ stopRequired=true;
+ let accept,reject;
+ const reply=new Promise((ok,fail)=>{accept=ok;reject=fail;});
+ const ticket={accept,reject,sent:false};
+ pendingStop=ticket;controls();
+ ticket.task=bounded(Promise.all([send('STOP',()=>{if(pendingStop!==ticket)throw Error('STOP anterior expirou antes do envio.');ticket.sent=true;}),reply]),5000,'STOP sem confirmação da mesa. Confira o equipamento antes de nova rotação.')
+ .then(()=>{stopRequired=false;return true;})
+ .finally(()=>{if(pendingStop===ticket)pendingStop=null;controls();});
+ return ticket.task;
+}
+function handleReply(line){
+ if(line==='OK_STOPPED'){
+  if(pendingStop?.sent)pendingStop.accept();
+  else if(run?.commandIssued&&!finishing)void finish('Parada informada pela mesa',false);
+  return;
+ }
+ if(!run?.commandIssued||finishing)return;
+ if(line==='OK_ROTATION_FINISHED'){
+  run.confirmed=true;void finish('Rotação concluída pela mesa',false);
+ }else if(/^(?:ERR|ERROR|FAIL)(?:\b|_)/.test(line))void finish('Erro da mesa: '+line,true);
+}
 function notification(event){
- const text=decoder.decode(event.target.value,{stream:true});bleBuffer=(bleBuffer+text).slice(-8192);log('RX '+text.trim());
- let match;while((match=/OK_ROTATION_FINISHED|OK_STOPPED|(?:ERR|ERROR|FAIL)[^\r\n]*(?:\r?\n)/.exec(bleBuffer))){const line=match[0].trim();bleBuffer=bleBuffer.slice(match.index+match[0].length);
- if(run?.commandIssued&&!finishing){if(line==='OK_ROTATION_FINISHED'){run.confirmed=true;void finish('Rotação concluída pela mesa',false);}else if(line==='OK_STOPPED')void finish('Parada confirmada pela mesa',false);else void finish('Erro da mesa: '+line,true);}
+ if(event.target!==tx)return;
+ const text=decoder.decode(event.target.value,{stream:true});
+ bleBuffer+=text;log('RX '+text.trim());
+ if(bleBuffer.length>8192){bleBuffer='';log('Resposta Bluetooth descartada: mensagem longa demais.');return;}
+ const lines=bleBuffer.split(/\r\n|\n|\r/);
+ bleBuffer=lines.pop();
+ for(const line of lines)handleReply(line.trim());
+ if(/^\s*(?:OK_ROTATION_FINISHED|OK_STOPPED)\s*$/.test(bleBuffer)){
+  handleReply(bleBuffer.trim());bleBuffer='';
  }
 }
 function photo(){return new Promise((resolve,reject)=>{if(!cameraReady())return reject(Error('Câmera sem imagem.'));const c=document.createElement('canvas');c.width=$('video').videoWidth;c.height=$('video').videoHeight;c.getContext('2d').drawImage($('video'),0,0);c.toBlob(b=>b?resolve(b):reject(Error('Falha ao capturar foto.')),'image/jpeg',.92);});}
 async function start(){
- if(run||finishing)return;if(!$('sample').value.trim())throw Error('Informe o FID antes de iniciar.');if(!cameraReady()||!connected)throw Error('Abra a câmera e conecte a mesa.');
+ if(run||finishing)return;if(!$('sample').value.trim())throw Error('Informe o FID antes de iniciar.');if(!cameraReady()||!connected)throw Error('Abra a câmera e conecte a mesa.');if(stopRequired||pendingStop)throw Error('Confirme a parada da mesa antes de iniciar uma nova rotação.');
+ const capture=acquisitionConfig();
  const delay=Number($('delay').value),limit=Number($('timeout').value);if(!Number.isInteger(delay)||delay<500||delay>100000||!Number.isFinite(limit)||limit<10||limit>900)throw Error('Confira delay e limite de espera.');
  if(!window.MediaRecorder)throw Error('Gravação indisponível.');const mime=['video/webm;codecs=vp8','video/webm','video/mp4'].find(m=>MediaRecorder.isTypeSupported(m));if(!mime)throw Error('Formato de gravação incompatível.');
- const r=run={id:crypto.randomUUID(),sample:$('sample').value.trim()||'pao',started:new Date().toISOString(),delay,limit,parts:[],photos:[],confirmed:false,commandIssued:false,mime,eventsStart:events.length};controls();
+ const r=run={id:crypto.randomUUID(),sample:$('sample').value.trim()||'pao',started:new Date().toISOString(),delay,limit,capture,parts:[],photos:[],confirmed:false,commandIssued:false,mime,eventsStart:events.length};controls();
  try{
-  r.recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:4000000});r.recorder.ondataavailable=e=>{if(e.data.size)r.parts.push(e.data);};r.recorder.onerror=e=>{log('Erro da gravação: '+(e.error?.message||'desconhecido'));if(run===r)void finish('Falha na gravação',true);};
-  r.stopped=new Promise(resolve=>r.recorder.addEventListener('stop',resolve,{once:true}));const began=new Promise(resolve=>r.recorder.addEventListener('start',resolve,{once:true}));r.recorder.start(500);r.recorderStarted=true;await bounded(began,5000,'A câmera não iniciou a gravação.');if(run!==r||finishing)return;
-  r.clock=performance.now();r.commandIssued=true;bleBuffer='';r.watchdog=setTimeout(()=>{if(run===r)void finish('Limite de espera atingido sem confirmação do fim',true);},limit*1000);
-  r.timer=setInterval(()=>{$('elapsed').textContent='Gravando · '+((performance.now()-r.clock)/1000).toFixed(1)+' s';},100);status('Gravando vídeo e enviando rotação contínua de 360°.');
-  const writing=send('ROTATE 360 '+delay);try{acquisitionStart(r);}catch(e){r.processingError=e.message;log('Reconstrução: '+e.message);}r.firstPhoto=bounded(photo(),3000,'Foto inicial indisponível').then(b=>r.photos.push({name:'inicio.jpg',blob:b}),e=>log(e.message));
+  r.recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:4000000});r.recorder.ondataavailable=e=>{if(e.data.size)r.parts.push(e.data);};r.recorder.onerror=e=>{r.recordingError=e.error?.message||'Falha na gravação';log('Erro da gravação: '+r.recordingError);if(run===r)void finish('Falha na gravação',true);};
+  r.stopped=new Promise(resolve=>r.recorder.addEventListener('stop',()=>{resolve();if(run===r&&!finishing){r.recordingError=r.recordingError||'A câmera encerrou a gravação durante a volta.';void finish(r.recordingError,true);}},{once:true}));const began=new Promise(resolve=>r.recorder.addEventListener('start',resolve,{once:true}));r.recorder.start(500);r.recorderStarted=true;await bounded(began,5000,'A câmera não iniciou a gravação.');if(run!==r||finishing)return;
+  const writing=send('ROTATE 360 '+delay,()=>{
+   if(run!==r||finishing)throw Error('Rotação cancelada antes do envio.');
+   r.clock=performance.now();r.commandIssued=true;bleBuffer='';decoder=new TextDecoder();
+   r.watchdog=setTimeout(()=>{if(run===r)void finish('Limite de espera atingido sem confirmação do fim',true);},limit*1000);
+   r.timer=setInterval(()=>{$('elapsed').textContent='Gravando · '+((performance.now()-r.clock)/1000).toFixed(1)+' s';},100);
+   status('Gravando vídeo e enviando rotação contínua de 360°.');
+   try{acquisitionStart(r);}catch(e){r.processingError=e.message;log('Reconstrução: '+e.message);}
+  });
+  r.firstPhoto=bounded(photo(),3000,'Foto inicial indisponível').then(b=>r.photos.push({name:'inicio.jpg',blob:b}),e=>log(e.message));
   await bounded(writing,8000,'O Bluetooth não concluiu o envio do comando.');if(run!==r||finishing)return;log('Comando enviado. Aguardando OK_ROTATION_FINISHED.');
   navigator.wakeLock?.request('screen').then(w=>{if(run===r&&!finishing)r.wake=w;else w.release();}).catch(()=>{});
  }catch(e){if(run===r)await finish(e.message,true);else log(e.message);}
 }
 function finish(reason,stopMotor){
  if(finishing)return finishing;const r=run;if(!r)return Promise.resolve();
+ r.endClock=performance.now();
  finishing=Promise.resolve().then(async()=>{
- clearTimeout(r.watchdog);clearInterval(r.timer);r.endClock=performance.now();try{acquisitionEnd(r);}catch(e){r.processingError=e.message;}status(reason+' · salvando captura…');
- const stop=stopMotor&&connected?bounded(send('STOP'),3000,'STOP sem confirmação de envio').catch(e=>log(e.message)):Promise.resolve();
+ clearTimeout(r.watchdog);clearInterval(r.timer);try{acquisitionEnd(r);}catch(e){r.processingError=e.message;}status(reason+' · salvando captura…');
+ let stopError=null;
+ const stop=stopMotor&&r.commandIssued?(connected?stopAndConfirm().catch(e=>{stopError=e.message;log(e.message);}):Promise.resolve().then(()=>{stopRequired=true;stopError='Sem Bluetooth para confirmar a parada da mesa.';})):Promise.resolve();
  // Recorder closes before waiting on Bluetooth or image saving.
- if(r.recorder&&r.recorder.state!=='inactive')r.recorder.stop();if(r.recorderStarted){try{await bounded(r.stopped,5000,'O navegador não finalizou a gravação.');}catch(e){r.recordingError=e.message;log(e.message);}}
+ try{if(r.recorder&&r.recorder.state!=='inactive')r.recorder.stop();}catch(e){r.recordingError=e.message;log(e.message);}if(r.recorderStarted){try{await bounded(r.stopped,5000,'O navegador não finalizou a gravação.');}catch(e){r.recordingError=e.message;log(e.message);}}
  const finalPhoto=bounded(photo(),3000,'Foto final indisponível').then(b=>r.photos.push({name:'fim.jpg',blob:b}),e=>log(e.message));await Promise.all([stop,r.firstPhoto,finalPhoto]);
- const blob=new Blob(r.parts,{type:r.mime});last={id:r.id,sample:r.sample,started:r.started,finished:new Date().toISOString(),reason,confirmed:r.confirmed,delay:r.delay,duration:(r.endClock-(r.clock||r.endClock))/1000,mime:r.mime,photos:r.photos,blob:blob.size?blob:null,recordingError:r.recordingError||null,events:events.slice(r.eventsStart)};
- try{await enrichAnalysis(r,last);}catch(e){last.analysisStatus='falha';last.processingError=e.message;log('Análise: '+e.message);}try{await bounded(saveLast(last),5000,'Salvamento no navegador demorou demais');log('Captura salva no navegador.');}catch(e){log('Não foi possível salvar no navegador: '+e.message+' Baixe os arquivos agora.');}
+ const mime=r.recorder?.mimeType||r.mime,blob=new Blob(r.parts,{type:mime});last={id:r.id,sample:r.sample,started:r.started,finished:new Date().toISOString(),reason,confirmed:r.confirmed,delay:r.delay,duration:(r.endClock-(r.clock??r.endClock))/1000,mime,stopError,photos:r.photos,blob:blob.size?blob:null,recordingError:r.recordingError||null,events:events.slice(r.eventsStart)};
+ try{await enrichAnalysis(r,last);}catch(e){last.analysisStatus='falha';last.processingError=e.message;log('Análise: '+e.message);}let stored=false;
+  try{await bounded(saveLast(last),15000,'Salvamento local sem confirmação');stored=true;log('Captura salva no navegador.');}catch(e){log('Não foi possível confirmar o salvamento: '+e.message+' Baixe os arquivos nesta sessão.');}
  $('result').textContent=(r.confirmed?'Volta confirmada. ':'Captura interrompida ou sem confirmação de volta. ')+r.photos.length+' fotos · '+(blob.size/1048576).toFixed(1)+' MB de vídeo. '+reason;
- updateAnalysisSummary(last);$('elapsed').textContent='Operação encerrada';status(reason+'. Câmera permanece aberta. Captura preservada no histórico.');
+ updateAnalysisSummary(last);$('elapsed').textContent='Operação encerrada';status((stopError?stopError+' ':'')+reason+'. '+(stored?'Registro salvo no histórico deste navegador.':'Salvamento local não confirmado. Baixe os arquivos nesta sessão.'));
  }).catch(e=>status('Falha ao finalizar: '+e.message)).finally(async()=>{run=null;finishing=null;controls();try{await r.wake?.release();}catch{}});return finishing;
 }
 function base(item=last){return PVFiles.safe(item.sample)+'_'+item.started.replace(/[:.]/g,'-');}function extension(item=last){return item.mime.includes('mp4')?'.mp4':'.webm';}
 $('openCamera').onclick=guard(openCamera);$('camera').onchange=guard(openCamera);$('connect').onclick=guard(connect);$('start').onclick=guard(start);
-$('stop').onclick=guard(async()=>{if(run)await finish('Parada solicitada pelo operador',true);else if(connected){await bounded(send('STOP'),3000,'STOP sem confirmação de envio');status('STOP enviado à mesa.');}else status('Mesa sem conexão Bluetooth.');});
+$('stop').onclick=guard(async()=>{if(run)await finish('Parada solicitada pelo operador',true);else if(connected){await stopAndConfirm();status('A mesa confirmou STOP.');}else status('Mesa sem conexão Bluetooth.');});
 $('disconnect').onclick=()=>{intentional=true;clearTimeout(retry);device?.gatt.disconnect();connected=false;controls();};
 $('download').onclick=()=>{if(last?.blob)PVFiles.download(last.blob,base()+extension());};
 $('package').onclick=guard(async()=>{if(!last?.blob)return;const item=last,entries=[['video'+extension(item),await item.blob.arrayBuffer()]];for(const p of item.photos)entries.push([p.name,await p.blob.arrayBuffer()]);const {blob,photos,...metadata}=item;entries.push(['registro.json',JSON.stringify({...metadata,photos:photos.map(p=>p.name)},null,2)]);PVFiles.download(PVFiles.zip(entries),base(item)+'.zip');});
 $('snapshot').onclick=guard(async()=>PVFiles.download(await photo(),'foto_'+Date.now()+'.jpg'));$('downloadLog').onclick=()=>PVFiles.download(PVFiles.json(events),'diagnostico_operacao.json');
-window.addEventListener('beforeunload',e=>{if(run||finishing){e.preventDefault();e.returnValue='';}});document.addEventListener('visibilitychange',()=>{if(document.hidden&&run)log('Aba oculta: gravação segue; mantenha o computador ligado.');});navigator.mediaDevices?.addEventListener?.('devicechange',()=>{if(stream&&!cameraReady())recoverCamera();});controls();
+window.addEventListener('beforeunload',e=>{if(run||finishing||stopRequired){e.preventDefault();e.returnValue='';}});document.addEventListener('visibilitychange',()=>{if(document.hidden&&run)log('Aba oculta: gravação segue; mantenha o computador ligado.');});navigator.mediaDevices?.addEventListener?.('devicechange',()=>{if(stream&&!cameraReady())recoverCamera();});controls();
 
 </script><script>
 'use strict';
@@ -363,7 +402,7 @@ class Processor{
 let previewProcessor=null;try{previewProcessor=new Processor();}catch(e){log('Prévia indisponível: '+e.message);}
 function currentSignature(){const t=stream?.getVideoTracks()[0],s=t?.getSettings()||{};return {label:t?.label||'',deviceId:s.deviceId||'',width:$('video').videoWidth,height:$('video').videoHeight,focusMode:s.focusMode||null,focusDistance:s.focusDistance??null,zoom:s.zoom??null,roi:[...roi]};}
 function sameSignature(a,b){return !!a&&JSON.stringify(a)===JSON.stringify(b);}
-function config(){const sig=currentSignature(),active=cal&&$('calConfirmed').checked&&sameSignature(cal.signature,sig);const c={kind:'relative',roi:[...roi],imageAspect:sig.height/sig.width,grid:Number($('gridSize').value)||40,calibrationId:null,signature:sig};if(active){Object.assign(c,cal.parameters,{calibrationId:cal.id});}if(c.kind==='perspective'){c.radiusMm=Number($('radiusMm').value);c.heightMm=Number($('heightMm').value);if(!(c.radiusMm>=5&&c.radiusMm<=300&&c.heightMm>=5&&c.heightMm<=500))throw Error('Confira o espaço de reconstrução calibrado.');}return c;}
+function config(){const sig=currentSignature(),active=cal&&$('calConfirmed').checked;if(active&&!sameSignature(cal.signature,sig))throw Error('A câmera ou a região mudou. Revalide a calibração ou selecione o modo relativo.');const c={kind:'relative',roi:[...roi],imageAspect:sig.height/sig.width,grid:Number($('gridSize').value)||40,calibrationId:null,signature:sig};if(active){Object.assign(c,cal.parameters,{calibrationId:cal.id});}if(c.kind==='perspective'){c.radiusMm=Number($('radiusMm').value);c.heightMm=Number($('heightMm').value);if(!(c.radiusMm>=5&&c.radiusMm<=300&&c.heightMm>=5&&c.heightMm<=500))throw Error('Confira o espaço de reconstrução calibrado.');}return c;}
 function showCalibration(){let valid=cal&&$('calConfirmed').checked&&sameSignature(cal.signature,currentSignature());$('calState').textContent=valid?(cal.parameters.kind==='perspective'?'Calibração de câmera e mesa ativa · ':'Escala ortográfica aproximada ativa · ')+cal.id:cal?'Calibração inativa: confirme a posição e a compatibilidade da câmera/região.':'Modo relativo — sem escala física.';}
 function invalidateCalibration(){if(cal){$('calConfirmed').checked=false;showCalibration();}}
 function drawROI(){
@@ -392,22 +431,64 @@ function smallFrame(maxWidth=320){const v=$('video');if(!cameraReady())throw Err
 function paintCut(value,w,h){const c=$('siPreview');c.width=w;c.height=h;const ctx=c.getContext('2d'),data=ctx.createImageData(w,h);data.data.set(value.cut);ctx.putImageData(data,0,0);$('siState').textContent='SI > 0,00 · '+fmt(value.count*100/(w*h),1)+'% mantido';}
 setInterval(async()=>{if(run||finishing||previewBusy||!cameraReady()||document.hidden||!previewProcessor)return;previewBusy=true;try{const f=smallFrame();const output=await previewProcessor.request('segment',{rgba:f.rgba,w:f.w,h:f.h,roi},[f.rgba]);paintCut(output,f.w,f.h);drawROI();showCalibration();}catch(e){$('siState').textContent='Prévia: '+e.message;}finally{previewBusy=false;}},300);
 function toBlob(c,type='image/png'){return bounded(new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error('Falha ao codificar imagem')),type,.92)),4000,'Tempo esgotado ao salvar imagem');}
-function acquisitionStart(r){
- if(roiDrag)throw Error('Finalize a seleção da região');const c=config(),seconds=Number($('turnSeconds').value),target=Number($('targetFrames').value)||24;if(!finite(seconds)||seconds<1||seconds>600)throw Error('Tempo esperado inválido');
- const p=r.pipeline={processor:new Processor(),config:c,frames:[],errors:[],closed:false,busy:false,started:r.clock,expected:seconds,target,skipped:0,task:Promise.resolve()};currentPipeline=p;selectedModel=null;renderModel();$('phase').textContent='Capturando';$('modelBadge').textContent='PROVISÓRIO';$('modelMessage').textContent='Reconstrução em andamento. Ângulos estimados pelo tempo, sem encoder.';r.context={config:c,si:0,angleSource:'tempo estimado; velocidade uniforme; sem encoder',expectedSeconds:seconds};
- p.ready=p.processor.request('begin',c);p.ready.catch(e=>p.errors.push(e.message));
- const tick=()=>{if(p.closed||run!==r)return;if(p.busy){p.skipped++;return;}if(p.frames.length>=128){if(!p.errors.includes('Limite de 128 vistas atingido'))p.errors.push('Limite de 128 vistas atingido');return;}p.busy=true;
- p.task=(async()=>{await p.ready;if(p.closed)return;const time=(performance.now()-r.clock)/1000,f=smallFrame(),jpegPromise=toBlob(f.canvas,'image/jpeg');jpegPromise.catch(()=>{});const output=await p.processor.request('frame',{rgba:f.rgba,w:f.w,h:f.h,roi:c.roi,time,angle:time/seconds*2*Math.PI},[f.rgba]);const jpeg=await jpegPromise;p.frames.push({time,w:f.w,h:f.h,jpeg,mask:output.segmentation.mask,gray:output.segmentation.gray,cut:output.segmentation.cut,texture:output.segmentation.texture,touches:output.segmentation.touches});if(output.warning){p.errors.push(output.warning);log(output.warning);}if(currentPipeline===p){paintCut(output.segmentation,f.w,f.h);if(output.model)showModel(output.model);$('progressLabel').textContent=p.frames.length+' imagens · '+p.skipped+' intervalos ocupados';}})().catch(e=>{p.errors.push(e.message);log('Imagem: '+e.message);}).finally(()=>{p.busy=false;});
- };p.timer=setInterval(tick,Math.max(100,seconds*1000/target));tick();
+function acquisitionConfig(){
+ if(roiDrag)throw Error('Finalize a seleção da região antes de iniciar.');
+ const seconds=Number($('turnSeconds').value),target=Number($('targetFrames').value);
+ if(!Number.isFinite(seconds)||seconds<1||seconds>600)throw Error('Tempo esperado de 360° inválido.');
+ if(![24,36,48].includes(target))throw Error('Número de vistas inválido.');
+ return {config:config(),seconds,target};
 }
-function acquisitionEnd(r){const p=r.pipeline;if(!p)return;p.closed=true;clearInterval(p.timer);$('phase').textContent='Finalizando';}
+function acquisitionStart(r){
+ const {config:c,seconds,target}=r.capture;
+ const video=$('video'), interval=Math.max(100,seconds*1000/target);
+ const hasFrameCallback=typeof video.requestVideoFrameCallback==='function'&&typeof video.cancelVideoFrameCallback==='function';
+ const p=r.pipeline={processor:new Processor(),config:c,frames:[],errors:[],closed:false,busy:false,skipped:0,rejected:0,task:Promise.resolve(),next:r.clock,lastMediaTime:null,video,hasFrameCallback};
+ currentPipeline=p;selectedModel=null;renderModel();
+ $('volume').textContent=$('dimensions').textContent='—';
+ $('frameCount').textContent='0 imagens';$('exportModel').disabled=true;
+ $('phase').textContent='Capturando';$('modelBadge').textContent='PROVISÓRIO';
+ $('modelMessage').textContent='Reconstrução em andamento. Ângulos estimados pelo tempo, sem encoder.';
+ r.context={config:c,si:0,angleSource:'tempo estimado; velocidade uniforme; sem encoder',expectedSeconds:seconds,sampling:hasFrameCallback?'quadro apresentado pelo navegador':'tempo de vídeo sem repetir quadros'};
+ p.ready=p.processor.request('begin',c);
+ p.ready.catch(e=>p.errors.push(e.message));
+ const tick=(now,mediaTime)=>{
+  if(p.closed||run!==r||now<p.next||!Number.isFinite(mediaTime)||mediaTime===p.lastMediaTime||p.frames.length>=128)return;
+  p.next+=interval*(1+Math.floor((now-p.next)/interval));
+  if(p.busy){p.skipped++;return;}
+  p.lastMediaTime=mediaTime;p.busy=true;
+  p.task=(async()=>{
+   await p.ready;
+   if(p.closed)return;
+   const time=(performance.now()-r.clock)/1000,f=smallFrame(),jpegPromise=toBlob(f.canvas,'image/jpeg');
+   jpegPromise.catch(()=>{});
+   const output=await p.processor.request('frame',{rgba:f.rgba,w:f.w,h:f.h,roi:c.roi,time,angle:time/seconds*2*Math.PI},[f.rgba]);
+   const jpeg=await jpegPromise;
+   p.frames.push({time,mediaTime,accepted:!output.warning,w:f.w,h:f.h,jpeg,mask:output.segmentation.mask,gray:output.segmentation.gray,cut:output.segmentation.cut,texture:output.segmentation.texture,touches:output.segmentation.touches});
+   if(output.warning){p.rejected++;log(output.warning);}
+   if(currentPipeline!==p||p.closed)return;
+   paintCut(output.segmentation,f.w,f.h);
+   if(output.model)showModel(output.model);
+   $('progressLabel').textContent=(p.frames.length-p.rejected)+' vistas válidas · '+p.rejected+' rejeitadas · '+p.skipped+' intervalos ocupados';
+  })().catch(e=>{p.errors.push(e.message);log('Imagem: '+e.message);}).finally(()=>{p.busy=false;});
+ };
+ if(hasFrameCallback){
+  const onFrame=(now,meta)=>{if(p.closed)return;p.callback=video.requestVideoFrameCallback(onFrame);tick(now,meta.mediaTime);};
+  p.callback=video.requestVideoFrameCallback(onFrame);
+ }else p.timer=setInterval(()=>tick(performance.now(),video.currentTime),interval);
+}
+function acquisitionEnd(r){
+ const p=r.pipeline;if(!p)return;
+ p.closed=true;
+ if(p.hasFrameCallback&&p.callback!==undefined)p.video.cancelVideoFrameCallback(p.callback);
+ clearInterval(p.timer);$('phase').textContent='Finalizando';
+}
 async function enrichAnalysis(r,item){
  item.fid=item.sample;item.context=r.context||null;item.analysisStatus=item.confirmed?'falha':'parcial';item.processingError=r.processingError||null;item.frameData=[];item.model=null;
  const p=r.pipeline;if(!p){item.processingError=item.processingError||'Reconstrução não iniciada';return;}
  try{if(!sameSignature(p.config.signature,currentSignature()))p.errors.push('Câmera, resolução, foco ou região mudou durante a captura');await bounded(p.task,16000,'Fila de reconstrução excedeu o prazo');item.frameData=p.frames;const result=await p.processor.request('finish',{duration:item.duration,confirmed:item.confirmed});
   if(p.errors.length){result.valid=false;result.issues.push(...p.errors);result.volumeCm3=result.volumeRelative=null;result.dimensions=null;result.vertices=[];result.faces=[];result.colors=[];}
   if(item.recordingError||!item.blob){result.valid=false;result.issues.push(item.recordingError||'Vídeo não disponível');result.volumeCm3=result.volumeRelative=null;result.dimensions=null;result.vertices=[];result.faces=[];result.colors=[];}
-  item.model=result;item.analysisStatus=item.confirmed&&result.valid?'concluida':item.confirmed?'falha':'parcial';item.processingError=result.issues.join('; ')||null;item.skipped=p.skipped;
+  item.model=result;item.analysisStatus=item.confirmed&&result.valid?'concluida':item.confirmed?'falha':'parcial';item.processingError=result.issues.join('; ')||null;item.skipped=p.skipped;item.rejected=p.rejected;
   if(item.confirmed&&item.duration>0){$('turnSeconds').value=item.duration.toFixed(2);log('Tempo confirmado de giro atualizado para a próxima análise: '+item.duration.toFixed(2)+' s');}
   showModel(result);$('phase').textContent=item.analysisStatus==='concluida'?'Concluída':item.analysisStatus==='parcial'?'Captura parcial':'Captura salva · revisar modelo';$('modelBadge').textContent=result.valid?'FINAL':'NÃO VALIDADO';$('modelMessage').textContent=result.valid?(result.units==='cm'?'Modelo calibrado · estimativa por silhuetas.':'Modelo relativo — sem escala física. Projeção ortográfica aproximada.'):(item.processingError||'Modelo indisponível');
  }catch(e){item.processingError=e.message;item.frameData=p.frames;selectedModel=null;renderModel();$('modelBadge').textContent='INDISPONÍVEL';$('modelMessage').textContent=e.message+' · vídeo preservado.';}finally{p.processor.close();if(currentPipeline===p)currentPipeline=null;}
@@ -434,7 +515,7 @@ $('exportModel').onclick=()=>{if(selectedModel?.valid&&!selectedModel.provisiona
 function rgbaPNG(rgba,w,h){const c=document.createElement('canvas');c.width=w;c.height=h;const ctx=c.getContext('2d'),image=ctx.createImageData(w,h);image.data.set(rgba);ctx.putImageData(image,0,0);return toBlob(c);}
 $('package').onclick=guard(async()=>{if(run||finishing)throw Error('Aguarde a análise terminar');if(!last)throw Error('Selecione uma análise');const item=last,entries=[];if(item.blob)entries.push(['video'+extension(item),await item.blob.arrayBuffer()]);for(const p of item.photos||[])entries.push(['fotos/'+p.name,await p.blob.arrayBuffer()]);
  for(let i=0;i<(item.frameData||[]).length;i++){const f=item.frameData[i],name=String(i+1).padStart(3,'0');entries.push(['frames/'+name+'.jpg',await f.jpeg.arrayBuffer()]);entries.push(['recortes/'+name+'.png',await (await rgbaPNG(f.cut,f.w,f.h)).arrayBuffer()]);const mask=new Uint8ClampedArray(f.w*f.h*4),gray=new Uint8ClampedArray(mask.length);for(let k=0;k<f.mask.length;k++){mask.set([f.mask[k]?255:0,f.mask[k]?255:0,f.mask[k]?255:0,255],4*k);gray.set([f.gray[k],f.gray[k],f.gray[k],f.mask[k]?255:0],4*k);}entries.push(['mascaras/'+name+'.png',await (await rgbaPNG(mask,f.w,f.h)).arrayBuffer()],['cinza/'+name+'.png',await (await rgbaPNG(gray,f.w,f.h)).arrayBuffer()]);}
- const {blob,photos,frameData,model,...meta}=item;entries.push(['analise.json',JSON.stringify({...meta,result:model?{...model,vertices:undefined,faces:undefined,colors:undefined}:null,frames:(frameData||[]).map(f=>({time:f.time,angle:f.time/item.duration*360,estimated:true,texture:f.texture,touchesROI:f.touches}))},null,2)],['analise.xlsx',await PVFiles.xlsx([rowOf(item)]).arrayBuffer()]);if(model?.valid)entries.push(['modelo.obj',objText(model)]);PVFiles.download(PVFiles.zip(entries),base(item)+'_analise.zip');});
+ const {blob,photos,frameData,model,...meta}=item;entries.push(['analise.json',JSON.stringify({...meta,result:model?{...model,vertices:undefined,faces:undefined,colors:undefined}:null,frames:(frameData||[]).map(f=>({time:f.time,mediaTime:f.mediaTime??null,accepted:f.accepted??null,angle:item.confirmed&&item.duration>0&&f.time<item.duration?f.time/item.duration*360:null,estimated:true,texture:f.texture,touchesROI:f.touches}))},null,2)],['analise.xlsx',await PVFiles.xlsx([rowOf(item)]).arrayBuffer()]);if(model?.valid)entries.push(['modelo.obj',objText(model)]);PVFiles.download(PVFiles.zip(entries),base(item)+'_analise.zip');});
 $('cutout').onclick=guard(async()=>{if(run||finishing)throw Error('Aguarde a operação terminar');const f=smallFrame(1280),p=new Processor();try{const out=await p.request('segment',{rgba:f.rgba,w:f.w,h:f.h,roi},[f.rgba]);PVFiles.download(await rgbaPNG(out.cut,f.w,f.h),'recorte_SI.png');}finally{p.close();}});
 $('qr').onclick=guard(async()=>{if(run||finishing)throw Error('Leia o FID antes de iniciar a análise');if(!cameraReady())throw Error('Abra a câmera');if(!('BarcodeDetector'in window))throw Error('Leitura QR pela câmera indisponível neste navegador. Use o leitor USB ou digite o FID.');if(qrBusy)return;qrBusy=true;try{const detector=new BarcodeDetector({formats:['qr_code']}),codes=await detector.detect($('video'));if(!codes.length)throw Error('QR não encontrado. Aproxime o código e tente novamente.');$('sample').value=codes[0].rawValue.trim();status('FID preenchido pelo QR.');}finally{qrBusy=false;}});
 $('sample').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('start').focus();}});
@@ -443,12 +524,12 @@ $('saveScale').onclick=guard(async()=>{if(run||finishing)throw Error('Aguarde a 
 function validatePerspective(data){const c=data.calibration,p=data.pose,mat=(m,n)=>Array.isArray(m)&&m.length===n&&m.every(r=>Array.isArray(r)&&r.length===n&&r.every(finite)),vec=(v,n)=>Array.isArray(v)&&v.length===n&&v.every(finite);if(!c||!p||!mat(c.K,3)||!vec(c.dist,5)||!mat(p.R,3)||!vec(p.t,3)||!vec(p.origin,3)||!(c.width>0&&c.height>0&&c.K[0][0]>0&&c.K[1][1]>0)||!c.camera_label)throw Error('JSON de geometria incompleto ou inválido');for(let i=0;i<3;i++)for(let j=0;j<3;j++)if(Math.abs(p.R[i].reduce((s,v,k)=>s+v*p.R[j][k],0)-+(i===j))>.01)throw Error('Rotação de referência inválida');const R=p.R,det=R[0][0]*(R[1][1]*R[2][2]-R[1][2]*R[2][1])-R[0][1]*(R[1][0]*R[2][2]-R[1][2]*R[2][0])+R[0][2]*(R[1][0]*R[2][1]-R[1][1]*R[2][0]);if(Math.abs(det-1)>.01||c.K[2][0]!==0||c.K[2][1]!==0||c.K[2][2]!==1||c.K[0][1]!==0||c.K[1][0]!==0||p.t[2]<=0)throw Error('Geometria de projeção inválida');const s=currentSignature();if(s.width!==c.width||s.height!==c.height||s.label!==c.camera_label)throw Error('Câmera/resolução diferente da calibração importada');return {kind:'perspective',calibration:c,pose:p};}
 $('calFile').onchange=guard(async()=>{if(run||finishing)throw Error('Aguarde a captura terminar');if(!cameraReady())throw Error('Abra a câmera antes de importar');const f=$('calFile').files[0];if(!f)return;if(f.size>5e6)throw Error('JSON excessivo');const data=JSON.parse(await f.text());if(data.signature&&data.parameters){if(!sameSignature(data.signature,currentSignature()))throw Error('Calibração incompatível com câmera/região');if(data.parameters.kind==='perspective')validatePerspective(data.parameters);else if(data.parameters.kind!=='scale'||!finite(data.parameters.cmPerUnit)||data.parameters.cmPerUnit<=0)throw Error('Escala inválida');cal=data;}else cal={id:crypto.randomUUID(),created:new Date().toISOString(),signature:currentSignature(),parameters:validatePerspective(data)};$('calConfirmed').checked=false;localStorage.setItem('phenospin3cal',JSON.stringify(cal));showCalibration();});
 $('clearCal').onclick=()=>{if(run||finishing)return;cal=null;$('calConfirmed').checked=false;localStorage.removeItem('phenospin3cal');showCalibration();};$('calConfirmed').onchange=showCalibration;$('exportCal').onclick=()=>{if(cal)PVFiles.download(PVFiles.json(cal),'PhenoSpin_calibracao.json');};
-const baseControls=controls;controls=function(){baseControls();const busy=!!run||!!finishing;$('package').disabled=!last||busy;for(const id of ['roiMode','roiReset','markScale','saveScale','clearCal','calFile','calConfirmed','referenceCm','radiusMm','heightMm','turnSeconds','targetFrames','gridSize','qr'])$(id).disabled=busy;$('phase').textContent=finishing?'Finalizando':run?'Capturando':cameraReady()&&connected?(last?.analysisStatus==='concluida'?'Concluída · pronta para próxima':'Pronto'):connecting?'Conectando':'Conectar equipamentos';};
+const baseControls=controls;controls=function(){baseControls();const busy=!!run||!!finishing;$('package').disabled=!last||busy;for(const id of ['roiMode','roiReset','markScale','saveScale','clearCal','calFile','calConfirmed','referenceCm','radiusMm','heightMm','turnSeconds','targetFrames','gridSize','qr'])$(id).disabled=busy;$('phase').textContent=finishing?'Finalizando':run?'Capturando':stopRequired?'Aguardando confirmação de STOP':cameraReady()&&connected?(last?.analysisStatus==='concluida'?'Concluída · pronta para próxima':'Pronto'):connecting?'Conectando':'Conectar equipamentos';};
 try{cal=JSON.parse(localStorage.getItem('phenospin3cal')||'null');const savedROI=cal?.signature?.roi;if(Array.isArray(savedROI)&&savedROI.length===4&&savedROI.every(v=>finite(v)&&v>=0&&v<=1)&&savedROI[2]-savedROI[0]>=.1&&savedROI[3]-savedROI[1]>=.1)roi=[...savedROI];}catch{}$('calConfirmed').checked=false;
 $('video').addEventListener('loadedmetadata',()=>{$('cameraView').style.aspectRatio=$('video').videoWidth+'/'+$('video').videoHeight;drawROI();showCalibration();controls();});
 $('compatibility').textContent=[!isSecureContext?'Abra em HTTPS ou localhost se os dispositivos forem bloqueados.':'',!navigator.bluetooth?'Web Bluetooth não disponível: use um navegador compatível.':'',!navigator.mediaDevices?.getUserMedia?'API da câmera indisponível.':'',!window.MediaRecorder?'Gravação não suportada.':''].filter(Boolean).join(' ');
 restore();renderModel();drawROI();controls();
 
-function updateAnalysisSummary(item){$('result').textContent='FID '+(item.fid||item.sample)+' · '+(item.analysisStatus||'parcial')+' · '+(item.frameData?.length||0)+' imagens · '+(item.processingError||'Captura e reconstrução concluídas.');}
+function updateAnalysisSummary(item){$('result').textContent='FID '+(item.fid||item.sample)+' · '+(item.analysisStatus||'parcial')+' · '+(item.frameData?.length||0)+' imagens · '+(item.processingError||(item.analysisStatus==='concluida'?'Captura e reconstrução concluídas.':item.reason||'Captura parcial.'));}
 
 </script></main></body></html>
