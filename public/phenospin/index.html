@@ -1,4 +1,4 @@
-<!doctype html><html lang="pt-BR" data-theme="normal"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PhenoSpin Studio 3.11</title><meta name="color-scheme" content="light dark"><script>
+<!doctype html><html lang="pt-BR" data-theme="normal"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PhenoSpin Studio 3.12</title><meta name="color-scheme" content="light dark"><script>
 (() => {
   const key = 'phenospin-studio.theme';
   const root = document.documentElement;
@@ -119,6 +119,12 @@ p{line-height:1.55}
 .tabs button{padding:6px 10px;font-size:12px}
 .tabs button[aria-pressed="true"]{background:var(--active-bg);border-color:var(--active-line);color:var(--active-ink)}
 .cameraView{position:relative;background:#071923;aspect-ratio:16/10;border-radius:9px;overflow:hidden}
+.preview-focus{display:grid;gap:4px;padding:8px 0;border-bottom:1px solid var(--line)}
+.preview-focus .toolbar,.preview-focus label{margin:0}
+.preview-focus [hidden],#focusTarget[hidden]{display:none}
+.cameraView.focus-point-mode #roiOverlay{cursor:cell}
+.preview-focus input[type=range]{padding:0;max-width:290px;border:0;accent-color:var(--chart-coverage)}
+#focusTarget{position:absolute;pointer-events:none;transform:translate(-50%,-50%);width:27px;height:27px;border:2px solid var(--lime);box-shadow:0 0 0 1px #071923;border-radius:6px}
 .cameraView video,.cameraView canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}
 #siPreview{visibility:hidden;background:repeating-conic-gradient(var(--line) 0% 25%,var(--surface-alt) 0% 50%) 50% / 20px 20px}
 #roiOverlay{touch-action:none;cursor:crosshair}
@@ -167,7 +173,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin:20px 0}
 
 </style></head><body><header class="top">
 <div class="top-inner">
-  <div class="brand"><b class="mark" aria-hidden="true">P</b><div><h1>PhenoSpin <span>Studio 3.11</span></h1><small>PROJETO PÃO · AQUISIÇÃO E ANÁLISE</small></div></div>
+  <div class="brand"><b class="mark" aria-hidden="true">P</b><div><h1>PhenoSpin <span>Studio 3.12</span></h1><small>PROJETO PÃO · AQUISIÇÃO E ANÁLISE</small></div></div>
   <div class="top-actions">
     <div class="theme-picker" id="themePicker" role="group" aria-label="Tema da interface">
       <button type="button" data-theme-option="normal" aria-pressed="true">Normal</button>
@@ -179,7 +185,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin:20px 0}
 </header>
 <main>
 <div id="compatibility" class="help"></div><div id="status" role="status">Preparando câmera e mesa giratória…</div>
-<section class="connections"><div><span class="step" aria-hidden="true"></span><b>Câmera</b><select id="camera" aria-label="Câmera"><option value="">Câmera padrão</option></select><button id="openCamera">Abrir câmera</button><small id="cameraState">Desligada</small><button type="button" id="focusCamera" disabled>Focar e travar</button><small id="focusState" role="status">Foco · aguardando câmera</small></div><div><span class="step" aria-hidden="true"></span><b>Mesa giratória</b><button id="connect">Conectar Bluetooth</button><button id="disconnect" class="quiet">Desconectar</button><small id="bleState">Desconectada</small><div class="rotation-control"><label for="rotationSpeed">Velocidade do giro</label><select id="rotationSpeed" aria-describedby="rotationHint"><option value="900">Rápida</option><option value="1200" selected>Normal</option><option value="1800">Lenta</option><option value="2500">Detalhada</option><option value="custom">Personalizada</option></select><small id="rotationHint" aria-live="polite"></small></div></div><section class="scanner-card" aria-labelledby="scannerTitle">
+<section class="connections"><div><span class="step" aria-hidden="true"></span><b>Câmera</b><select id="camera" aria-label="Câmera"><option value="">Câmera padrão</option></select><button id="openCamera">Abrir câmera</button><small id="cameraState">Desligada</small></div><div><span class="step" aria-hidden="true"></span><b>Mesa giratória</b><button id="connect">Conectar Bluetooth</button><button id="disconnect" class="quiet">Desconectar</button><small id="bleState">Desconectada</small><div class="rotation-control"><label for="rotationSpeed">Velocidade do giro</label><select id="rotationSpeed" aria-describedby="rotationHint"><option value="900">Rápida</option><option value="1200" selected>Normal</option><option value="1800">Lenta</option><option value="2500">Detalhada</option><option value="custom">Personalizada</option></select><small id="rotationHint" aria-live="polite"></small></div></div><section class="scanner-card" aria-labelledby="scannerTitle">
   <h2 id="scannerTitle">Ajustes do scanner</h2>
   <div class="scanner-grid">
     <label>Vistas por volta<select id="targetFrames"><option value="12" selected>12</option><option value="24">24</option><option value="36">36</option><option value="48">48</option></select></label>
@@ -190,7 +196,12 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin:20px 0}
   <p class="help">Auto prioriza o índice SI e usa o limiar de contraste quando a máscara SI é insuficiente ou toca a borda.</p>
 </section></section>
 <section class="analysisbar"><div class="fid"><label for="sample">FID da análise</label><div class="inline"><input id="sample" placeholder="Digite ou leia o QR Code" autocomplete="off"><button id="qr" title="Ler QR pela câmera">Ler QR</button></div></div><button id="start" class="primary" disabled>Iniciar análise</button><button id="stop" class="danger">■ Parar</button><div><b id="elapsed">Aguardando operação</b><small id="progressLabel">Uma volta contínua de 360°</small></div></section>
-<div class="workspace"><section class="card"><div class="cardhead"><h2>Aquisição</h2><div class="tabs"><button id="viewOriginal" aria-pressed="true">Original</button><button id="viewSI" aria-pressed="false">Segmentação ao vivo</button></div></div><div class="cameraView" id="cameraView"><video id="video" autoplay muted playsinline></video><canvas id="siPreview"></canvas><canvas id="roiOverlay" aria-label="Arraste para delimitar a região de interesse"></canvas></div><div class="toolbar"><button id="roiMode">Delimitar objeto</button><button id="roiReset">Restaurar região</button><span id="siState">SI &gt; 0,00 · fundo transparente</span></div><p class="help">Enquadre todo o objeto, excluindo o prato. A linha central deve coincidir com o eixo de rotação. Arraste para delimitar a região.</p><div class="toolbar"><button id="snapshot">Foto original</button><button id="cutout">Recorte PNG</button></div></section>
+<div class="workspace"><section class="card"><div class="cardhead"><h2>Aquisição</h2><div class="tabs"><button id="viewOriginal" aria-pressed="true">Original</button><button id="viewSI" aria-pressed="false">Segmentação ao vivo</button></div></div><div class="cameraView" id="cameraView"><video id="video" autoplay muted playsinline></video><canvas id="siPreview"></canvas><canvas id="roiOverlay" aria-label="Arraste para delimitar a região de interesse"></canvas><span id="focusTarget" hidden aria-hidden="true"></span></div>
+<div class="preview-focus" aria-label="Foco da webcam">
+ <div class="toolbar"><button type="button" id="focusCamera" disabled>Focar e travar</button><button type="button" id="focusPoint" aria-pressed="false" hidden disabled>Selecionar ponto de foco</button></div>
+ <label id="manualFocus" hidden>Foco manual <output id="focusValue" for="focusDistance"></output><input type="range" id="focusDistance" disabled></label>
+ <small id="focusState" role="status">Foco · aguardando câmera</small>
+</div><div class="toolbar"><button id="roiMode">Delimitar objeto</button><button id="roiReset">Restaurar região</button><span id="siState">SI &gt; 0,00 · fundo transparente</span></div><p class="help">Enquadre todo o objeto, excluindo o prato. A linha central deve coincidir com o eixo de rotação. Arraste para delimitar a região.</p><div class="toolbar"><button id="snapshot">Foto original</button><button id="cutout">Recorte PNG</button></div></section>
 <section class="card"><div class="cardhead"><h2>Modelo 3D</h2><span id="modelBadge" class="pill">Sem modelo</span></div><canvas id="model" width="760" height="540" aria-label="Modelo 3D, arraste para girar e use a roda para ampliar"></canvas><p id="modelMessage" class="help">O modelo será formado pelas silhuetas da sua amostra.</p><div class="metrics"><div><small>Volume</small><strong id="volume">—</strong><span id="units">Sem escala física</span></div><div><small>Dimensões</small><b id="dimensions">—</b><small id="frameCount">0 imagens</small></div></div><div class="toolbar"><button id="resetModel">Centralizar vista</button><button id="exportModel" disabled>Exportar modelo OBJ</button></div><p class="help">Arraste para girar · roda para zoom. Visual Hull aproximado: concavidades ocultas não são reconstruídas.</p></section></div>
 <section class="card result"><div><h2>Resultado da análise</h2><p id="result">Nenhuma captura nesta sessão.</p><p id="finalizationTime" class="help" role="status"></p><p id="texture">Textura em cinza: aguardando amostra.</p></div><div class="toolbar"><button id="download" disabled>Vídeo original</button><button id="package" disabled>ZIP da análise</button></div></section>
 <section class="card" id="finalSilhouette" hidden aria-labelledby="finalSilhouetteTitle">
@@ -204,7 +215,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin:20px 0}
 <div class="cardhead"><h2 id="historyTitle">Planilha de medições</h2><div class="toolbar"><button type="button" id="excel">Baixar Excel</button><button type="button" id="csv">Baixar CSV</button></div></div>
 <p class="help">Uma linha por medição. FIDs repetidos mantêm registros separados. Horários de Brasília.</p>
 <div class="tablewrap"><table><thead><tr><th scope="col">FID</th><th scope="col">Início da medição</th><th scope="col">Fim da medição</th><th scope="col">Status</th><th scope="col">Volume</th><th scope="col">Abrir</th></tr></thead><tbody id="historyRows"></tbody></table></div></section>
-<details class="card"><summary>Diagnóstico</summary><pre id="log"></pre><button id="downloadLog">Baixar diagnóstico</button></details><footer>PhenoSpin Studio 3.11 · Processamento local · SI &gt; 0,00</footer>
+<details class="card"><summary>Diagnóstico</summary><pre id="log"></pre><button id="downloadLog">Baixar diagnóstico</button></details><footer>PhenoSpin Studio 3.12 · Processamento local · SI &gt; 0,00</footer>
 <script id="workerSource" type="text/plain">'use strict';
 const HullCore=(()=>{
 function smoothSilhouette(raw,w,x0,y0,x1,y1,count){
@@ -414,7 +425,7 @@ let focusBusy=false,focusHeldTrack=null,focusPinned=false;
 function log(message){events.push({time:new Date().toISOString(),message});$('log').textContent=events.slice(-150).map(x=>x.time.slice(11,19)+'  '+x.message).join('\n');$('log').scrollTop=$('log').scrollHeight;}
 function status(message){$('status').textContent=message;log(message);}
 function cameraReady(){return stream?.getVideoTracks().some(t=>t.readyState==='live')&&$('video').readyState>=2;}
-function controls(){const busy=!!run||!!finishing;$('start').disabled=busy||connecting||cameraOpening||focusBusy||!connected||!cameraReady()||stopRequired||!!pendingStop;for(const id of ['connect','disconnect'])$(id).disabled=busy||connecting;for(const id of ['camera','openCamera'])$(id).disabled=busy||cameraOpening||focusBusy;for(const id of ['rotationSpeed','delay','timeout','sample'])$(id).disabled=busy||focusBusy;$('focusCamera').disabled=!cameraReady()||busy||cameraOpening||focusBusy;$('snapshot').disabled=!cameraReady()||busy||focusBusy;$('download').disabled=!last?.blob;$('package').disabled=!last?.blob;}
+function controls(){const busy=!!run||!!finishing;$('start').disabled=busy||connecting||cameraOpening||focusBusy||!connected||!cameraReady()||stopRequired||!!pendingStop;for(const id of ['connect','disconnect'])$(id).disabled=busy||connecting;for(const id of ['camera','openCamera'])$(id).disabled=busy||cameraOpening||focusBusy;for(const id of ['rotationSpeed','delay','timeout','sample'])$(id).disabled=busy||focusBusy;updateFocusPanel(!cameraReady()||busy||cameraOpening||focusBusy);$('snapshot').disabled=!cameraReady()||busy||focusBusy;$('download').disabled=!last?.blob;$('package').disabled=!last?.blob;}
 function guard(fn){return async()=>{try{await fn();}catch(e){status(e.message);}finally{controls();}};}
 function bounded(promise,ms,message){return new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error(message)),ms);Promise.resolve(promise).then(v=>{clearTimeout(timer);resolve(v);},e=>{clearTimeout(timer);reject(e);});});}
 function rememberedDevice(key){
@@ -444,10 +455,10 @@ function requestCamera(id){
 async function useCamera(next){
  const previous=stream,video=$('video');stream=next;video.srcObject=next;
  try{await video.play();}catch(e){next.getTracks().forEach(track=>track.stop());stream=previous;video.srcObject=previous;throw e;}
- previous?.getTracks().forEach(track=>track.stop());focusHeldTrack=null;focusPinned=false;focusStatusFor(next.getVideoTracks()[0]);
+ previous?.getTracks().forEach(track=>track.stop());focusHeldTrack=null;focusPinned=false;resetFocusTarget();focusStatusFor(next.getVideoTracks()[0]);
  next.getVideoTracks()[0].addEventListener('ended',()=>{
   if(stream!==next)return;
-  focusHeldTrack=null;focusPinned=false;$('focusState').textContent='Foco · câmera desconectada';
+  focusHeldTrack=null;focusPinned=false;resetFocusTarget();$('focusState').textContent='Foco · câmera desconectada';
   $('cameraState').textContent='Câmera desconectada';
   if(run)void finish('Câmera desconectada',true);
   controls();recoverCamera();
@@ -615,12 +626,13 @@ function focusStatusFor(track){
  $('focusState').textContent=current==='manual'?'Foco manual ativo':
   modes.length?'Foco · ajuste automático antes da captura':'Foco · controle indisponível no navegador';
 }
-function focusConstraints(track,mode,distance){
- const clear=constraints=>Object.fromEntries(Object.entries(constraints).filter(([key])=>key!=='focusMode'&&key!=='focusDistance'&&key!=='advanced'));
+function focusConstraints(track,mode,distance,point){
+ const clear=constraints=>Object.fromEntries(Object.entries(constraints).filter(([key])=>key!=='focusMode'&&key!=='focusDistance'&&key!=='pointsOfInterest'&&key!=='advanced'));
  const current=track.getConstraints?.()||{};
  const advanced=(current.advanced||[]).map(clear).filter(set=>Object.keys(set).length);
  const focus={focusMode:mode};
  if(Number.isFinite(distance))focus.focusDistance=distance;
+ if(point)focus.pointsOfInterest=[{x:point[0],y:point[1]}];
  return {...clear(current),advanced:[...advanced,focus]};
 }
 async function waitForFocus(track){
@@ -635,7 +647,7 @@ async function waitForFocus(track){
  }
  return previous;
 }
-async function prepareFocus({preserve=false,force=false}={}){
+async function prepareFocus({preserve=false,force=false,point=null}={}){
  const track=stream?.getVideoTracks()[0],settings=track?.getSettings?.()||{},modes=focusModes(track);
  if(!track||track.readyState!=='live')throw Error('Abra a câmera antes de ajustar o foco.');
  if(preserve||(focusPinned&&focusHeldTrack===track&&!force)){
@@ -650,10 +662,17 @@ async function prepareFocus({preserve=false,force=false}={}){
  }
  focusBusy=true;$('focusState').textContent='Ajustando foco antes do giro…';controls();
  try{
-  await track.applyConstraints(focusConstraints(track,auto));
+  await track.applyConstraints(focusConstraints(track,auto,undefined,point));
+  if(point){
+   const actual=track.getSettings().pointsOfInterest;
+   if(!actual?.some(p=>Math.abs(p.x-point[0])<.03&&Math.abs(p.y-point[1])<.03)){
+    $('focusTarget').hidden=true;point=null;
+    log('A webcam não confirmou o ponto solicitado.');
+   }
+  }
   const distance=await waitForFocus(track);
   if(modes.includes('manual')&&Number.isFinite(distance)){
-   await track.applyConstraints(focusConstraints(track,'manual',distance));
+   await track.applyConstraints(focusConstraints(track,'manual',distance,point));
    const actual=track.getSettings();
    if(actual.focusMode==='manual'&&actual.focusDistance===distance){
     focusHeldTrack=track;focusPinned=force;
@@ -674,9 +693,77 @@ async function prepareFocus({preserve=false,force=false}={}){
   return 'nao_confirmado';
  }finally{focusBusy=false;controls();}
 }
+let choosingFocusPoint=false;
+function resetFocusTarget(){
+ choosingFocusPoint=false;
+ $('focusTarget').hidden=true;
+ $('cameraView').classList.remove('focus-point-mode');
+ $('focusPoint').setAttribute('aria-pressed','false');
+}
+function manualFocusRange(track){
+ if(!focusModes(track).includes('manual')||typeof track?.applyConstraints!=='function')return null;
+ try{
+  const r=track.getCapabilities().focusDistance;
+  return Number.isFinite(r?.min)&&Number.isFinite(r?.max)&&r.max>r.min?r:null;
+ }catch{return null;}
+}
+function canPickFocusPoint(track){
+ if(!focusModes(track).some(m=>m==='continuous'||m==='single-shot'))return false;
+ try{return !!navigator.mediaDevices?.getSupportedConstraints?.().pointsOfInterest||Array.isArray(track.getSettings().pointsOfInterest);}
+ catch{return false;}
+}
+function updateFocusPanel(disabled){
+ const track=stream?.getVideoTracks()[0],range=track?.readyState==='live'?manualFocusRange(track):null;
+ const slider=$('focusDistance'),picking=track?.readyState==='live'&&canPickFocusPoint(track);
+ $('focusCamera').disabled=disabled;
+ $('focusPoint').hidden=!picking;$('focusPoint').disabled=disabled;
+ $('manualFocus').hidden=!range;slider.disabled=disabled||!range;
+ if(range){
+  slider.min=String(range.min);slider.max=String(range.max);
+  slider.step=range.step>0?String(range.step):'any';
+  const measured=track.getSettings().focusDistance;
+  if((document.activeElement!==slider||disabled)&&Number.isFinite(measured))slider.value=String(measured);
+  $('focusValue').textContent=slider.value;
+ }
+}
+$('focusDistance').oninput=()=>{$('focusValue').textContent=$('focusDistance').value;};
+$('focusDistance').onchange=guard(async()=>{
+ const track=stream?.getVideoTracks()[0],range=manualFocusRange(track),value=Number($('focusDistance').value);
+ if(run||finishing||focusBusy||cameraOpening||!cameraReady()||!range)return;
+ if(!Number.isFinite(value)||value<range.min||value>range.max)throw Error('Ajuste o foco dentro do intervalo da câmera.');
+ resetFocusTarget();focusBusy=true;controls();
+ try{
+  await track.applyConstraints(focusConstraints(track,'manual',value));
+  const actual=track.getSettings(),tolerance=Math.max(1e-6,(range.step||0)*.51);
+  if(track!==stream?.getVideoTracks()[0]||track.readyState!=='live'||actual.focusMode!=='manual'||
+     !Number.isFinite(actual.focusDistance)||Math.abs(actual.focusDistance-value)>tolerance){
+   $('focusState').textContent='A webcam não confirmou o foco manual';
+   return;
+  }
+  focusHeldTrack=track;focusPinned=true;
+  $('focusState').textContent='Foco manual travado para a próxima análise';
+  showCalibration();
+ }finally{focusBusy=false;controls();}
+});
+$('focusPoint').onclick=()=>{
+ if($('focusPoint').disabled||!cameraReady())return;
+ if(choosingFocusPoint){resetFocusTarget();focusStatusFor(stream.getVideoTracks()[0]);return;}
+ choosingFocusPoint=true;
+ $('focusPoint').setAttribute('aria-pressed','true');
+ $('cameraView').classList.add('focus-point-mode');
+ $('focusState').textContent='Clique no objeto para escolher o ponto de foco';
+};
+function focusOnPreview(point){return guard(async()=>{
+ resetFocusTarget();
+ const marker=$('focusTarget');marker.style.left=point[0]*100+'%';marker.style.top=point[1]*100+'%';marker.hidden=false;
+ $('focusState').textContent='Ajustando foco no ponto escolhido…';
+ const result=await prepareFocus({force:true,point});
+ if(!['travado','automatico_sem_trava'].includes(result))marker.hidden=true;
+ showCalibration();
+})();}
 $('focusCamera').onclick=guard(async()=>{
  if(run||finishing||focusBusy||cameraOpening)return;
- await prepareFocus({force:true});showCalibration();
+ resetFocusTarget();await prepareFocus({force:true});showCalibration();
 });
 
 async function start(){
@@ -766,10 +853,10 @@ function drawROI(){
  for(const p of scalePoints){ctx.beginPath();ctx.arc(p[0]*c.width,p[1]*c.height,5,0,Math.PI*2);ctx.fill();}
 }
 function position(e){const r=$('roiOverlay').getBoundingClientRect();return [Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))];}
-$('roiOverlay').onpointerdown=e=>{if(run||finishing)return;const p=position(e);if(pointerMode==='scale'){if(scalePoints.length===2)scalePoints=[];scalePoints.push(p);drawROI();if(scalePoints.length===2){const s=currentSignature(),d=Math.hypot((p[0]-scalePoints[0][0])*s.width,(p[1]-scalePoints[0][1])*s.height);$('scalePixels').textContent=fmt(d,1)+' pixels entre pontos';}return;}roiDrag=p;$('roiOverlay').setPointerCapture(e.pointerId);};
+$('roiOverlay').onpointerdown=e=>{if(run||finishing||focusBusy)return;const p=position(e);if(choosingFocusPoint){void focusOnPreview(p);return;}if(pointerMode==='scale'){if(scalePoints.length===2)scalePoints=[];scalePoints.push(p);drawROI();if(scalePoints.length===2){const s=currentSignature(),d=Math.hypot((p[0]-scalePoints[0][0])*s.width,(p[1]-scalePoints[0][1])*s.height);$('scalePixels').textContent=fmt(d,1)+' pixels entre pontos';}return;}roiDrag=p;$('roiOverlay').setPointerCapture(e.pointerId);};
 $('roiOverlay').onpointermove=e=>{if(!roiDrag||run||finishing)return;const p=position(e);roi=[Math.min(p[0],roiDrag[0]),Math.min(p[1],roiDrag[1]),Math.max(p[0],roiDrag[0]),Math.max(p[1],roiDrag[1])];drawROI();};
 $('roiOverlay').onpointerup=()=>{if(!roiDrag)return;roiDrag=null;if(roi[2]-roi[0]<.1||roi[3]-roi[1]<.1)roi=[.12,.08,.88,.92];invalidateCalibration();drawROI();};$('roiOverlay').onpointercancel=()=>{roiDrag=null;};
-$('roiMode').onclick=()=>{pointerMode='roi';scalePoints=[];drawROI();};$('roiReset').onclick=()=>{if(run||finishing)return;roi=[.12,.08,.88,.92];invalidateCalibration();drawROI();};
+$('roiMode').onclick=()=>{resetFocusTarget();pointerMode='roi';scalePoints=[];drawROI();};$('roiReset').onclick=()=>{if(run||finishing)return;roi=[.12,.08,.88,.92];invalidateCalibration();drawROI();};
 $('viewOriginal').onclick=()=>setView('original');$('viewSI').onclick=()=>setView('si');
 function setView(v){mode=v;$('viewOriginal').setAttribute('aria-pressed',String(v==='original'));$('viewSI').setAttribute('aria-pressed',String(v==='si'));$('siPreview').style.visibility=v==='si'?'visible':'hidden';}
 function smallFrame(maxWidth=320){const v=$('video');if(!cameraReady())throw Error('Câmera sem frames');const c=document.createElement('canvas'),w=Math.min(v.videoWidth,maxWidth),h=Math.round(v.videoHeight*w/v.videoWidth);c.width=w;c.height=h;const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(v,0,0,w,h);return {canvas:c,w,h,rgba:ctx.getImageData(0,0,w,h).data.buffer};}
@@ -1185,7 +1272,7 @@ $('package').onclick=guard(async()=>{if(run||finishing)throw Error('Aguarde a an
 $('cutout').onclick=guard(async()=>{if(run||finishing)throw Error('Aguarde a operação terminar');const f=smallFrame(1280),p=new Processor();try{const out=await p.request('segment',{rgba:f.rgba,w:f.w,h:f.h,roi,segmentation:scannerSegmentation()},[f.rgba]);PVFiles.download(await rgbaPNG(out.cut,f.w,f.h),'recorte_SI.png');}finally{p.close();}});
 $('qr').onclick=guard(async()=>{if(run||finishing)throw Error('Leia o FID antes de iniciar a análise');if(!cameraReady())throw Error('Abra a câmera');if(!('BarcodeDetector'in window))throw Error('Leitura QR pela câmera indisponível neste navegador. Use o leitor USB ou digite o FID.');if(qrBusy)return;qrBusy=true;try{const detector=new BarcodeDetector({formats:['qr_code']}),codes=await detector.detect($('video'));if(!codes.length)throw Error('QR não encontrado. Aproxime o código e tente novamente.');$('sample').value=codes[0].rawValue.trim();status('FID preenchido pelo QR.');}finally{qrBusy=false;}});
 $('sample').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('start').focus();}});
-$('markScale').onclick=()=>{if(run||finishing)return;pointerMode='scale';scalePoints=[];setView('original');$('scalePixels').textContent='Clique nos dois extremos da referência na imagem.';};
+$('markScale').onclick=()=>{resetFocusTarget();if(run||finishing)return;pointerMode='scale';scalePoints=[];setView('original');$('scalePixels').textContent='Clique nos dois extremos da referência na imagem.';};
 $('saveScale').onclick=guard(async()=>{if(run||finishing)throw Error('Aguarde a captura terminar');if(!cameraReady()||scalePoints.length!==2)throw Error('Marque dois pontos na imagem da câmera');const s=currentSignature(),d=Math.hypot((scalePoints[0][0]-scalePoints[1][0])*s.width,(scalePoints[0][1]-scalePoints[1][1])*s.height),cm=Number($('referenceCm').value);if(d<10||!finite(cm)||cm<=0)throw Error('Referência inválida');cal={id:crypto.randomUUID(),created:new Date().toISOString(),signature:s,parameters:{kind:'scale',cmPerUnit:cm/d*(roi[2]-roi[0])*s.width/2},reference:{cm,pixels:d,points:scalePoints}};$('calConfirmed').checked=true;localStorage.setItem('phenospin3cal',JSON.stringify(cal));pointerMode='roi';showCalibration();});
 function validatePerspective(data){const c=data.calibration,p=data.pose,mat=(m,n)=>Array.isArray(m)&&m.length===n&&m.every(r=>Array.isArray(r)&&r.length===n&&r.every(finite)),vec=(v,n)=>Array.isArray(v)&&v.length===n&&v.every(finite);if(!c||!p||!mat(c.K,3)||!vec(c.dist,5)||!mat(p.R,3)||!vec(p.t,3)||!vec(p.origin,3)||!(c.width>0&&c.height>0&&c.K[0][0]>0&&c.K[1][1]>0)||!c.camera_label)throw Error('JSON de geometria incompleto ou inválido');for(let i=0;i<3;i++)for(let j=0;j<3;j++)if(Math.abs(p.R[i].reduce((s,v,k)=>s+v*p.R[j][k],0)-+(i===j))>.01)throw Error('Rotação de referência inválida');const R=p.R,det=R[0][0]*(R[1][1]*R[2][2]-R[1][2]*R[2][1])-R[0][1]*(R[1][0]*R[2][2]-R[1][2]*R[2][0])+R[0][2]*(R[1][0]*R[2][1]-R[1][1]*R[2][0]);if(Math.abs(det-1)>.01||c.K[2][0]!==0||c.K[2][1]!==0||c.K[2][2]!==1||c.K[0][1]!==0||c.K[1][0]!==0||p.t[2]<=0)throw Error('Geometria de projeção inválida');const s=currentSignature();if(s.width!==c.width||s.height!==c.height||s.label!==c.camera_label)throw Error('Câmera/resolução diferente da calibração importada');return {kind:'perspective',calibration:c,pose:p};}
 $('calFile').onchange=guard(async()=>{if(run||finishing)throw Error('Aguarde a captura terminar');if(!cameraReady())throw Error('Abra a câmera antes de importar');const f=$('calFile').files[0];if(!f)return;if(f.size>5e6)throw Error('JSON excessivo');const data=JSON.parse(await f.text());if(data.signature&&data.parameters){if(!sameSignature(data.signature,currentSignature()))throw Error('Calibração incompatível com câmera/região');if(data.parameters.kind==='perspective')validatePerspective(data.parameters);else if(data.parameters.kind!=='scale'||!finite(data.parameters.cmPerUnit)||data.parameters.cmPerUnit<=0)throw Error('Escala inválida');cal=data;}else cal={id:crypto.randomUUID(),created:new Date().toISOString(),signature:currentSignature(),parameters:validatePerspective(data)};$('calConfirmed').checked=false;localStorage.setItem('phenospin3cal',JSON.stringify(cal));showCalibration();});
