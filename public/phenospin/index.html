@@ -1,4 +1,4 @@
-<!doctype html><html lang="pt-BR" data-theme="normal"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PhenoSpin Studio 3.12</title><meta name="color-scheme" content="light dark"><script>
+<!doctype html><html lang="pt-BR" data-theme="normal"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PhenoSpin Studio 3.13</title><meta name="color-scheme" content="light dark"><script>
 (() => {
   const key = 'phenospin-studio.theme';
   const root = document.documentElement;
@@ -121,6 +121,7 @@ p{line-height:1.55}
 .cameraView{position:relative;background:#071923;aspect-ratio:16/10;border-radius:9px;overflow:hidden}
 .preview-focus{display:grid;gap:4px;padding:8px 0;border-bottom:1px solid var(--line)}
 .preview-focus .toolbar,.preview-focus label{margin:0}
+.focus-follow{display:flex;align-items:center;gap:7px}.focus-follow input{display:inline-block;width:auto;margin:0}
 .preview-focus [hidden],#focusTarget[hidden]{display:none}
 .cameraView.focus-point-mode #roiOverlay{cursor:cell}
 .preview-focus input[type=range]{padding:0;max-width:290px;border:0;accent-color:var(--chart-coverage)}
@@ -173,7 +174,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin:20px 0}
 
 </style></head><body><header class="top">
 <div class="top-inner">
-  <div class="brand"><b class="mark" aria-hidden="true">P</b><div><h1>PhenoSpin <span>Studio 3.12</span></h1><small>PROJETO PÃO · AQUISIÇÃO E ANÁLISE</small></div></div>
+  <div class="brand"><b class="mark" aria-hidden="true">P</b><div><h1>PhenoSpin <span>Studio 3.13</span></h1><small>PROJETO PÃO · AQUISIÇÃO E ANÁLISE</small></div></div>
   <div class="top-actions">
     <div class="theme-picker" id="themePicker" role="group" aria-label="Tema da interface">
       <button type="button" data-theme-option="normal" aria-pressed="true">Normal</button>
@@ -200,6 +201,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin:20px 0}
 <div class="preview-focus" aria-label="Foco da webcam">
  <div class="toolbar"><button type="button" id="focusCamera" disabled>Focar e travar</button><button type="button" id="focusPoint" aria-pressed="false" hidden disabled>Selecionar ponto de foco</button></div>
  <label id="manualFocus" hidden>Foco manual <output id="focusValue" for="focusDistance"></output><input type="range" id="focusDistance" disabled></label>
+ <label class="focus-follow"><input id="focusFollow" type="checkbox" checked> Acompanhar amostra detectada</label>
  <small id="focusState" role="status">Foco · aguardando câmera</small>
 </div><div class="toolbar"><button id="roiMode">Delimitar objeto</button><button id="roiReset">Restaurar região</button><span id="siState">SI &gt; 0,00 · fundo transparente</span></div><p class="help">Enquadre todo o objeto, excluindo o prato. A linha central deve coincidir com o eixo de rotação. Arraste para delimitar a região.</p><div class="toolbar"><button id="snapshot">Foto original</button><button id="cutout">Recorte PNG</button></div></section>
 <section class="card"><div class="cardhead"><h2>Modelo 3D</h2><span id="modelBadge" class="pill">Sem modelo</span></div><canvas id="model" width="760" height="540" aria-label="Modelo 3D, arraste para girar e use a roda para ampliar"></canvas><p id="modelMessage" class="help">O modelo será formado pelas silhuetas da sua amostra.</p><div class="metrics"><div><small>Volume</small><strong id="volume">—</strong><span id="units">Sem escala física</span></div><div><small>Dimensões</small><b id="dimensions">—</b><small id="frameCount">0 imagens</small></div></div><div class="toolbar"><button id="resetModel">Centralizar vista</button><button id="exportModel" disabled>Exportar modelo OBJ</button></div><p class="help">Arraste para girar · roda para zoom. Visual Hull aproximado: concavidades ocultas não são reconstruídas.</p></section></div>
@@ -215,7 +217,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin:20px 0}
 <div class="cardhead"><h2 id="historyTitle">Planilha de medições</h2><div class="toolbar"><button type="button" id="excel">Baixar Excel</button><button type="button" id="csv">Baixar CSV</button></div></div>
 <p class="help">Uma linha por medição. FIDs repetidos mantêm registros separados. Horários de Brasília.</p>
 <div class="tablewrap"><table><thead><tr><th scope="col">FID</th><th scope="col">Início da medição</th><th scope="col">Fim da medição</th><th scope="col">Status</th><th scope="col">Volume</th><th scope="col">Abrir</th></tr></thead><tbody id="historyRows"></tbody></table></div></section>
-<details class="card"><summary>Diagnóstico</summary><pre id="log"></pre><button id="downloadLog">Baixar diagnóstico</button></details><footer>PhenoSpin Studio 3.12 · Processamento local · SI &gt; 0,00</footer>
+<details class="card"><summary>Diagnóstico</summary><pre id="log"></pre><button id="downloadLog">Baixar diagnóstico</button></details><footer>PhenoSpin Studio 3.13 · Processamento local · SI &gt; 0,00</footer>
 <script id="workerSource" type="text/plain">'use strict';
 const HullCore=(()=>{
 function smoothSilhouette(raw,w,x0,y0,x1,y1,count){
@@ -242,7 +244,7 @@ function smoothSilhouette(raw,w,x0,y0,x1,y1,count){
 }
 function segment(rgba,w,h,roi,settings={}){
  const rawMask=new Uint8Array(w*h),gray=new Uint8Array(w*h),cut=new Uint8ClampedArray(rgba.length),[l,t,r,b]=roi;
- let count=0,sum=0,sq=0,touches=false;const x0=Math.floor(l*w),x1=Math.ceil(r*w)-1,y0=Math.floor(t*h),y1=Math.ceil(b*h)-1;
+ let count=0,sum=0,sq=0,touches=false,centerX=0,centerY=0;const x0=Math.floor(l*w),x1=Math.ceil(r*w)-1,y0=Math.floor(t*h),y1=Math.ceil(b*h)-1;
 
  const mode=settings.mode||'si',threshold=settings.threshold??128;
  const lum=i=>.299*rgba[i]+.587*rgba[i+1]+.114*rgba[i+2];
@@ -278,12 +280,12 @@ function segment(rgba,w,h,roi,settings={}){
   const i=y*w+x,k=i*4;
   if(!mask[i])continue;
   const g=Math.round(lum(k));gray[i]=g;cut.set(rgba.subarray(k,k+4),k);
-  count++;sum+=g;sq+=g*g;
+  count++;sum+=g;sq+=g*g;centerX+=x+.5;centerY+=y+.5;
   if(x===x0||x===x1||y===y0||y===y1)touches=true;
  }
  let grad=0,lap=0,n=0;
  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;if(mask[i]&&mask[i-1]&&mask[i+1]&&mask[i-w]&&mask[i+w]){const dx=(gray[i+1]-gray[i-1])/2,dy=(gray[i+w]-gray[i-w])/2;grad+=dx*dx+dy*dy;lap+=Math.abs(gray[i-1]+gray[i+1]+gray[i-w]+gray[i+w]-4*gray[i]);n++;}}
- return {mask,gray,cut,count,rawCount,touches,used,smoothing:applied?'binomial_5x5':'original',texture:{mean:count?sum/count:null,std:count?Math.sqrt(Math.max(0,sq/count-(sum/count)**2)):null,contrast:n?Math.sqrt(grad/n):null,roughness:n?lap/n:null}};
+ return {mask,gray,cut,count,rawCount,touches,used,smoothing:applied?'binomial_5x5':'original',focusPoint:!touches&&count>=20&&count<.8*(x1-x0+1)*(y1-y0+1)?[centerX/count/w,centerY/count/h]:null,texture:{mean:count?sum/count:null,std:count?Math.sqrt(Math.max(0,sq/count-(sum/count)**2)):null,contrast:n?Math.sqrt(grad/n):null,roughness:n?lap/n:null}};
 }
 function projection(x,y,z,angle,c,w,h){
  const co=Math.cos(angle),si=Math.sin(angle),xx=co*x-si*y,yy=si*x+co*y;
@@ -422,10 +424,11 @@ const $=id=>document.getElementById(id),SERVICE='6e400001-b5a3-f393-e0a9-e50e24d
 let stream=null,device=null,rx=null,tx=null,connected=false,connecting=false,intentional=false,retry=null,cameraRetry=null,cameraOpening=false,run=null,last=null,finishing=null,writeQueue=Promise.resolve(),bleBuffer='',decoder=new TextDecoder(),pendingStop=null,stopRequired=false;
 const events=[];
 let focusBusy=false,focusHeldTrack=null,focusPinned=false;
+let followTask=null,followTrack=null,followRejected=null,followPosition=null,followUpdatedAt=-Infinity;
 function log(message){events.push({time:new Date().toISOString(),message});$('log').textContent=events.slice(-150).map(x=>x.time.slice(11,19)+'  '+x.message).join('\n');$('log').scrollTop=$('log').scrollHeight;}
 function status(message){$('status').textContent=message;log(message);}
 function cameraReady(){return stream?.getVideoTracks().some(t=>t.readyState==='live')&&$('video').readyState>=2;}
-function controls(){const busy=!!run||!!finishing;$('start').disabled=busy||connecting||cameraOpening||focusBusy||!connected||!cameraReady()||stopRequired||!!pendingStop;for(const id of ['connect','disconnect'])$(id).disabled=busy||connecting;for(const id of ['camera','openCamera'])$(id).disabled=busy||cameraOpening||focusBusy;for(const id of ['rotationSpeed','delay','timeout','sample'])$(id).disabled=busy||focusBusy;updateFocusPanel(!cameraReady()||busy||cameraOpening||focusBusy);$('snapshot').disabled=!cameraReady()||busy||focusBusy;$('download').disabled=!last?.blob;$('package').disabled=!last?.blob;}
+function controls(){const busy=!!run||!!finishing;$('start').disabled=busy||connecting||cameraOpening||focusBusy||!!followTask||!connected||!cameraReady()||stopRequired||!!pendingStop;for(const id of ['connect','disconnect'])$(id).disabled=busy||connecting;for(const id of ['camera','openCamera'])$(id).disabled=busy||cameraOpening||focusBusy;for(const id of ['rotationSpeed','delay','timeout','sample'])$(id).disabled=busy||focusBusy;updateFocusPanel(!cameraReady()||busy||cameraOpening||focusBusy);$('snapshot').disabled=!cameraReady()||busy||focusBusy;$('download').disabled=!last?.blob;$('package').disabled=!last?.blob;}
 function guard(fn){return async()=>{try{await fn();}catch(e){status(e.message);}finally{controls();}};}
 function bounded(promise,ms,message){return new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error(message)),ms);Promise.resolve(promise).then(v=>{clearTimeout(timer);resolve(v);},e=>{clearTimeout(timer);reject(e);});});}
 function rememberedDevice(key){
@@ -455,10 +458,10 @@ function requestCamera(id){
 async function useCamera(next){
  const previous=stream,video=$('video');stream=next;video.srcObject=next;
  try{await video.play();}catch(e){next.getTracks().forEach(track=>track.stop());stream=previous;video.srcObject=previous;throw e;}
- previous?.getTracks().forEach(track=>track.stop());focusHeldTrack=null;focusPinned=false;resetFocusTarget();focusStatusFor(next.getVideoTracks()[0]);
+ previous?.getTracks().forEach(track=>track.stop());focusHeldTrack=null;focusPinned=false;resetFocusTarget();resetFocusTracking();focusStatusFor(next.getVideoTracks()[0]);
  next.getVideoTracks()[0].addEventListener('ended',()=>{
   if(stream!==next)return;
-  focusHeldTrack=null;focusPinned=false;resetFocusTarget();$('focusState').textContent='Foco · câmera desconectada';
+  focusHeldTrack=null;focusPinned=false;resetFocusTarget();resetFocusTracking();$('focusState').textContent='Foco · câmera desconectada';
   $('cameraState').textContent='Câmera desconectada';
   if(run)void finish('Câmera desconectada',true);
   controls();recoverCamera();
@@ -466,7 +469,7 @@ async function useCamera(next){
 }
 let manualCameraId='';
 async function openCamera(automatic=false){
- if(run||finishing||cameraOpening||focusBusy)return;
+ if(run||finishing||cameraOpening||focusBusy||followTask)return;
  if(!navigator.mediaDevices?.getUserMedia)throw Error('Câmera indisponível neste navegador. Abra no Edge ou Chrome.');
  cameraOpening=true;$('cameraState').textContent='Abrindo câmera…';controls();
  try{
@@ -505,7 +508,7 @@ async function openCamera(automatic=false){
 function recoverCamera(){
  clearTimeout(cameraRetry);
  cameraRetry=setTimeout(async()=>{
-  if(run||finishing||focusBusy){recoverCamera();return;}
+  if(run||finishing||focusBusy||followTask){recoverCamera();return;}
   try{await openCamera(true);}
   catch(e){log('Reconexão da câmera: '+e.message);if(!['NotAllowedError','SecurityError'].includes(e.name))recoverCamera();}
  },2500);
@@ -715,9 +718,11 @@ function canPickFocusPoint(track){
 function updateFocusPanel(disabled){
  const track=stream?.getVideoTracks()[0],range=track?.readyState==='live'?manualFocusRange(track):null;
  const slider=$('focusDistance'),picking=track?.readyState==='live'&&canPickFocusPoint(track);
- $('focusCamera').disabled=disabled;
- $('focusPoint').hidden=!picking;$('focusPoint').disabled=disabled;
- $('manualFocus').hidden=!range;slider.disabled=disabled||!range;
+ $('focusCamera').disabled=disabled||!!followTask;
+ $('focusFollow').disabled=!!run||!!finishing||focusBusy;
+ slider.disabled=disabled||!range||!!followTask;
+ $('focusPoint').hidden=!picking;$('focusPoint').disabled=disabled||!!followTask;
+ $('manualFocus').hidden=!range;
  if(range){
   slider.min=String(range.min);slider.max=String(range.max);
   slider.step=range.step>0?String(range.step):'any';
@@ -729,7 +734,7 @@ function updateFocusPanel(disabled){
 $('focusDistance').oninput=()=>{$('focusValue').textContent=$('focusDistance').value;};
 $('focusDistance').onchange=guard(async()=>{
  const track=stream?.getVideoTracks()[0],range=manualFocusRange(track),value=Number($('focusDistance').value);
- if(run||finishing||focusBusy||cameraOpening||!cameraReady()||!range)return;
+ if(run||finishing||focusBusy||followTask||cameraOpening||!cameraReady()||!range)return;
  if(!Number.isFinite(value)||value<range.min||value>range.max)throw Error('Ajuste o foco dentro do intervalo da câmera.');
  resetFocusTarget();focusBusy=true;controls();
  try{
@@ -753,6 +758,65 @@ $('focusPoint').onclick=()=>{
  $('cameraView').classList.add('focus-point-mode');
  $('focusState').textContent='Clique no objeto para escolher o ponto de foco';
 };
+function resetFocusTracking(){
+ followTrack=null;followRejected=null;followPosition=null;followUpdatedAt=-Infinity;
+}
+function allowFocusTracking(track){
+ return $('focusFollow').checked&&!$('calConfirmed').checked&&!focusPinned&&track?.readyState==='live'&&
+  track!==followRejected&&focusModes(track).includes('continuous')&&typeof track.applyConstraints==='function'&&canPickFocusPoint(track);
+}
+function markObjectFocus(point){
+ const marker=$('focusTarget');
+ marker.style.left=point[0]*100+'%';marker.style.top=point[1]*100+'%';marker.hidden=false;
+}
+async function sendFocusPoint(track,point){
+ await track.applyConstraints(focusConstraints(track,'continuous',undefined,point));
+ const actual=track.getSettings();
+ return actual.focusMode==='continuous'&&actual.pointsOfInterest?.some(p=>Math.hypot(p.x-point[0],p.y-point[1])<.04);
+}
+function updateTrackedFocus(point,r=null){
+ const track=stream?.getVideoTracks()[0],now=performance.now();
+ if(!point||focusBusy||followTask||finishing||!allowFocusTracking(track)||choosingFocusPoint)return;
+ if(r?(r!==run||r.focus!=='seguimento_continuo'):!!run)return;
+ if(followTrack===track&&((now-followUpdatedAt)<950||
+    (followPosition&&Math.hypot(point[0]-followPosition[0],point[1]-followPosition[1])<.035)))return;
+ followUpdatedAt=now;
+ followTask=sendFocusPoint(track,point).then(ok=>{
+  if(track!==stream?.getVideoTracks()[0])return;
+  if(!ok)throw Error('A câmera não confirmou o ponto de foco.');
+  followTrack=track;followPosition=point;
+  if($('focusFollow').checked&&!finishing){markObjectFocus(point);$('focusState').textContent='Autofoco acompanhando a amostra';}
+ }).catch(e=>{
+  if(track!==stream?.getVideoTracks()[0])return;
+  followRejected=track;followTrack=null;$('focusTarget').hidden=true;
+  $('focusState').textContent='A câmera não confirmou o acompanhamento de foco';
+  if(r&&r===run)r.focus='seguimento_nao_confirmado';
+  log('Acompanhamento de foco: '+e.message);
+ }).finally(()=>{followTask=null;controls();});
+ controls();
+}
+$('focusFollow').onchange=()=>{
+ resetFocusTarget();resetFocusTracking();
+ if($('focusFollow').checked){focusPinned=false;$('focusState').textContent='Foco · procurando a amostra na imagem';}
+ else focusStatusFor(stream?.getVideoTracks()[0]);
+};
+async function focusBeforeRotation(){
+ if(followTask)await followTask;
+ const track=stream?.getVideoTracks()[0];
+ if(!allowFocusTracking(track))return prepareFocus({preserve:$('calConfirmed').checked});
+ focusBusy=true;controls();
+ try{
+  const point=await findFocusTarget();
+  if(point&&track===stream?.getVideoTracks()[0]&&await sendFocusPoint(track,point)){
+   await waitForFocus(track);
+   followTrack=track;followPosition=point;followUpdatedAt=performance.now();
+   markObjectFocus(point);$('focusState').textContent='Autofoco acompanhando a amostra';
+   return 'seguimento_continuo';
+  }
+ }catch(e){log('Foco antes do giro: '+e.message);}
+ finally{focusBusy=false;controls();}
+ return prepareFocus({preserve:$('calConfirmed').checked});
+}
 function focusOnPreview(point){return guard(async()=>{
  resetFocusTarget();
  const marker=$('focusTarget');marker.style.left=point[0]*100+'%';marker.style.top=point[1]*100+'%';marker.hidden=false;
@@ -762,18 +826,18 @@ function focusOnPreview(point){return guard(async()=>{
  showCalibration();
 })();}
 $('focusCamera').onclick=guard(async()=>{
- if(run||finishing||focusBusy||cameraOpening)return;
+ if(run||finishing||focusBusy||followTask||cameraOpening)return;
  resetFocusTarget();await prepareFocus({force:true});showCalibration();
 });
 
 async function start(){
- if(run||finishing||cameraOpening||connecting||focusBusy)return;if(!$('sample').value.trim())throw Error('Informe o FID antes de iniciar.');if(!cameraReady()||!connected)throw Error('Abra a câmera e conecte a mesa.');if(stopRequired||pendingStop)throw Error('Confirme a parada da mesa antes de iniciar uma nova rotação.');
+ if(run||finishing||cameraOpening||connecting||focusBusy||followTask)return;if(!$('sample').value.trim())throw Error('Informe o FID antes de iniciar.');if(!cameraReady()||!connected)throw Error('Abra a câmera e conecte a mesa.');if(stopRequired||pendingStop)throw Error('Confirme a parada da mesa antes de iniciar uma nova rotação.');
  const planned=acquisitionConfig();
  const delay=Number($('delay').value),limit=Number($('timeout').value);if(!Number.isInteger(delay)||delay<900||delay>5000||!Number.isFinite(limit)||limit<10||limit>900)throw Error('Confira o intervalo por passo (900 a 5.000 µs) e o limite de espera.');
  if(planned.seconds*planned.turns>=limit)throw Error('Aumente o limite sem confirmação para acomodar o tempo previsto das voltas.');
  if(!window.MediaRecorder)throw Error('Gravação indisponível.');const mime=['video/webm;codecs=vp8','video/webm','video/mp4'].find(m=>MediaRecorder.isTypeSupported(m));if(!mime)throw Error('Formato de gravação incompatível.');
- const focus=await prepareFocus({preserve:$('calConfirmed').checked});
- if(!cameraReady()||!connected||stopRequired||pendingStop)throw Error('Confira a câmera e a mesa após o ajuste de foco.');
+ const focus=await focusBeforeRotation();
+ if(run||finishing||!cameraReady()||!connected||stopRequired||pendingStop)throw Error('Confira a câmera e a mesa após o ajuste de foco.');
  const capture=acquisitionConfig();
  if(capture.seconds*capture.turns>=limit)throw Error('Aumente o limite sem confirmação para acomodar as voltas.');
  const r=run={id:crypto.randomUUID(),focus,sample:$('sample').value.trim()||'pao',started:new Date().toISOString(),delay,limit,capture,parts:[],photos:[],confirmed:false,commandIssued:false,mime,eventsStart:events.length};controls();
@@ -861,7 +925,22 @@ $('viewOriginal').onclick=()=>setView('original');$('viewSI').onclick=()=>setVie
 function setView(v){mode=v;$('viewOriginal').setAttribute('aria-pressed',String(v==='original'));$('viewSI').setAttribute('aria-pressed',String(v==='si'));$('siPreview').style.visibility=v==='si'?'visible':'hidden';}
 function smallFrame(maxWidth=320){const v=$('video');if(!cameraReady())throw Error('Câmera sem frames');const c=document.createElement('canvas'),w=Math.min(v.videoWidth,maxWidth),h=Math.round(v.videoHeight*w/v.videoWidth);c.width=w;c.height=h;const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(v,0,0,w,h);return {canvas:c,w,h,rgba:ctx.getImageData(0,0,w,h).data.buffer};}
 function paintCut(value,w,h){const c=$('siPreview');c.width=w;c.height=h;const ctx=c.getContext('2d'),data=ctx.createImageData(w,h);data.data.set(value.cut);ctx.putImageData(data,0,0);$('siState').textContent=({si:'SI > 0,00',light:'Contraste · fundo claro',dark:'Contraste · fundo escuro'}[value.used]||'Máscara')+' · '+fmt(value.count*100/(w*h),1)+'% mantido';}
-setInterval(async()=>{if(mode!=='si'||run||finishing||previewBusy||!cameraReady()||document.hidden||!previewProcessor)return;previewBusy=true;try{const f=smallFrame();const output=await previewProcessor.request('segment',{rgba:f.rgba,w:f.w,h:f.h,roi,segmentation:scannerSegmentation()},[f.rgba]);if(run||finishing||mode!=='si')return;paintCut(output,f.w,f.h);drawROI();showCalibration();}catch(e){$('siState').textContent='Prévia: '+e.message;}finally{previewBusy=false;}},300);
+async function findFocusTarget(){
+ const f=smallFrame(),out=await previewProcessor?.request('segment',{rgba:f.rgba,w:f.w,h:f.h,roi,segmentation:scannerSegmentation()},[f.rgba],2500);
+ return out?.focusPoint??null;
+}
+setInterval(async()=>{
+ const track=stream?.getVideoTracks()[0],tracking=allowFocusTracking(track);
+ if((mode!=='si'&&!tracking)||run||finishing||focusBusy||previewBusy||!cameraReady()||document.hidden||!previewProcessor)return;
+ previewBusy=true;
+ try{
+  const f=smallFrame(),out=await previewProcessor.request('segment',{rgba:f.rgba,w:f.w,h:f.h,roi,segmentation:scannerSegmentation()},[f.rgba]);
+  if(run||finishing||track!==stream?.getVideoTracks()[0])return;
+  if(mode==='si'){paintCut(out,f.w,f.h);drawROI();showCalibration();}
+  if(tracking)updateTrackedFocus(out.focusPoint);
+ }catch(e){$('siState').textContent='Prévia: '+e.message;}
+ finally{previewBusy=false;}
+},350);
 function toBlob(c,type='image/png'){return bounded(new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error('Falha ao codificar imagem')),type,.92)),4000,'Tempo esgotado ao salvar imagem');}
 const observedTurnSeconds=new Map();
 function showRotationTiming(){
@@ -944,6 +1023,7 @@ function acquisitionStart(r){
   const task=p.ready.then(()=>p.processor.request('frame',{rgba,w,h,roi:c.roi,time,segmentation},[rgba])).then(({segmentation,warning})=>{
    const entry={time,mediaTime,areaPixels:segmentation.count,areaPixelsRaw:segmentation.rawCount,maskSmoothing:segmentation.smoothing,segmentationUsed:segmentation.used,accepted:!warning,w,h,jpeg:null,mask:segmentation.mask,gray:segmentation.gray,cut:segmentation.cut,texture:segmentation.texture,touches:segmentation.touches};
    p.frames.push(entry);
+   if(!p.closed&&currentPipeline===p)updateTrackedFocus(segmentation.focusPoint,r);
    if(warning)p.rejected++;
    if(!p.closed&&currentPipeline===p&&mode==='si')paintCut(segmentation,w,h);
    updateProgress();
