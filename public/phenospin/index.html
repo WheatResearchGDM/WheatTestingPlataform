@@ -1,4 +1,4 @@
-<!doctype html><html lang="pt-BR" data-theme="normal"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PhenoSpin Studio 3.13</title><meta name="color-scheme" content="light dark"><script>
+<!doctype html><html lang="pt-BR" data-theme="normal"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PhenoSpin Studio 3.14</title><meta name="color-scheme" content="light dark"><script>
 (() => {
   const key = 'phenospin-studio.theme';
   const root = document.documentElement;
@@ -174,7 +174,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin:20px 0}
 
 </style></head><body><header class="top">
 <div class="top-inner">
-  <div class="brand"><b class="mark" aria-hidden="true">P</b><div><h1>PhenoSpin <span>Studio 3.13</span></h1><small>PROJETO PÃO · AQUISIÇÃO E ANÁLISE</small></div></div>
+  <div class="brand"><b class="mark" aria-hidden="true">P</b><div><h1>PhenoSpin <span>Studio 3.14</span></h1><small>PROJETO PÃO · AQUISIÇÃO E ANÁLISE</small></div></div>
   <div class="top-actions">
     <div class="theme-picker" id="themePicker" role="group" aria-label="Tema da interface">
       <button type="button" data-theme-option="normal" aria-pressed="true">Normal</button>
@@ -191,10 +191,10 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin:20px 0}
   <div class="scanner-grid">
     <label>Vistas por volta<select id="targetFrames"><option value="12" selected>12</option><option value="24">24</option><option value="36">36</option><option value="48">48</option></select></label>
     <label>Voltas<select id="scannerTurns"><option value="1" selected>1</option><option value="2">2</option><option value="3">3</option></select></label>
-    <label>Modo Limiar<select id="thresholdMode"><option value="auto" selected>Auto</option><option value="si">Somente SI</option><option value="light">Fundo claro</option><option value="dark">Fundo escuro</option></select></label>
+    <label>Modo Limiar<select id="thresholdMode"><option value="auto" selected>Auto</option><option value="si">SI</option><option value="blue">Fundo azul</option><option value="light">Fundo claro</option><option value="dark">Fundo escuro</option></select></label>
     <label>Limiar <output id="thresholdValue" for="scannerThreshold">128</output><input id="scannerThreshold" type="range" min="0" max="255" step="1" value="128"></label>
   </div>
-  <p class="help">Auto prioriza o índice SI e usa o limiar de contraste quando a máscara SI é insuficiente ou toca a borda.</p>
+  <p class="help">Auto identifica o fundo azul pela borda da área selecionada. Em Fundo azul, a máscara separa os tons quentes do pão dos azuis e dos reflexos brancos do fundo.</p>
 </section></section>
 <section class="analysisbar"><div class="fid"><label for="sample">FID da análise</label><div class="inline"><input id="sample" placeholder="Digite ou leia o QR Code" autocomplete="off"><button id="qr" title="Ler QR pela câmera">Ler QR</button></div></div><button id="start" class="primary" disabled>Iniciar análise</button><button id="stop" class="danger">■ Parar</button><div><b id="elapsed">Aguardando operação</b><small id="progressLabel">Uma volta contínua de 360°</small></div></section>
 <div class="workspace"><section class="card"><div class="cardhead"><h2>Aquisição</h2><div class="tabs"><button id="viewOriginal" aria-pressed="true">Original</button><button id="viewSI" aria-pressed="false">Segmentação ao vivo</button></div></div><div class="cameraView" id="cameraView"><video id="video" autoplay muted playsinline></video><canvas id="siPreview"></canvas><canvas id="roiOverlay" aria-label="Arraste para delimitar a região de interesse"></canvas><span id="focusTarget" hidden aria-hidden="true"></span></div>
@@ -217,7 +217,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin:20px 0}
 <div class="cardhead"><h2 id="historyTitle">Planilha de medições</h2><div class="toolbar"><button type="button" id="excel">Baixar Excel</button><button type="button" id="csv">Baixar CSV</button></div></div>
 <p class="help">Uma linha por medição. FIDs repetidos mantêm registros separados. Horários de Brasília.</p>
 <div class="tablewrap"><table><thead><tr><th scope="col">FID</th><th scope="col">Início da medição</th><th scope="col">Fim da medição</th><th scope="col">Status</th><th scope="col">Volume</th><th scope="col">Abrir</th></tr></thead><tbody id="historyRows"></tbody></table></div></section>
-<details class="card"><summary>Diagnóstico</summary><pre id="log"></pre><button id="downloadLog">Baixar diagnóstico</button></details><footer>PhenoSpin Studio 3.13 · Processamento local · SI &gt; 0,00</footer>
+<details class="card"><summary>Diagnóstico</summary><pre id="log"></pre><button id="downloadLog">Baixar diagnóstico</button></details><footer>PhenoSpin Studio 3.14 · Processamento local · SI &gt; 0,00</footer>
 <script id="workerSource" type="text/plain">'use strict';
 const HullCore=(()=>{
 function smoothSilhouette(raw,w,x0,y0,x1,y1,count){
@@ -242,6 +242,43 @@ function smoothSilhouette(raw,w,x0,y0,x1,y1,count){
  // Keep the original when smoothing would substantially alter a thin or very small shape.
  return area>=.85*count&&area<=1.15*count?{mask:filtered,applied:true}:{mask:raw,applied:false};
 }
+function blueBackdrop(r,g,b){
+ const high=Math.max(r,g,b);
+ return b-r>=Math.max(6,high*.09)&&b>=g*.88;
+}
+function whiteReflection(r,g,b){
+ const high=Math.max(r,g,b),low=Math.min(r,g,b);
+ return low>=160&&high-low<=Math.max(18,high*.12);
+}
+function fillInteriorReflections(mask,white,w,x0,y0,x1,y1,count){
+ // Only restore small highlights enclosed by the bread contour.
+ const seen=new Uint8Array(mask.length),limit=Math.min(512,Math.max(12,Math.round(count*.08)));
+ let filled=0;
+ for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+  const start=y*w+x;
+  if(!white[start]||seen[start])continue;
+  const region=[start];seen[start]=1;let enclosed=true;
+  for(let i=0;i<region.length;i++){
+   const k=region[i],row=Math.floor(k/w),col=k%w;
+   if(row===y0||row===y1||col===x0||col===x1)enclosed=false;
+   const neighbors=[];
+   if(col>x0)neighbors.push(k-1);
+   if(col<x1)neighbors.push(k+1);
+   if(row>y0)neighbors.push(k-w);
+   if(row<y1)neighbors.push(k+w);
+   for(const q of neighbors){
+    if(mask[q])continue;
+    if(!white[q]){enclosed=false;continue;}
+    if(!seen[q]){seen[q]=1;region.push(q);}
+   }
+  }
+  if(enclosed&&region.length<=limit){
+   for(const k of region)mask[k]=1;
+   filled+=region.length;
+  }
+ }
+ return filled;
+}
 function segment(rgba,w,h,roi,settings={}){
  const rawMask=new Uint8Array(w*h),gray=new Uint8Array(w*h),cut=new Uint8ClampedArray(rgba.length),[l,t,r,b]=roi;
  let count=0,sum=0,sq=0,touches=false,centerX=0,centerY=0;const x0=Math.floor(l*w),x1=Math.ceil(r*w)-1,y0=Math.floor(t*h),y1=Math.ceil(b*h)-1;
@@ -250,13 +287,14 @@ function segment(rgba,w,h,roi,settings={}){
  const lum=i=>.299*rgba[i]+.587*rgba[i+1]+.114*rgba[i+2];
  let used=mode==='auto'?'si':mode;
  if(mode==='auto'){
-  let border=0,n=0,si=0,siEdge=false;
+  let border=0,n=0,blueBorder=0,si=0,siEdge=false;
   for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
    const k=(y*w+x)*4,edge=x===x0||x===x1||y===y0||y===y1;
-   if(edge){border+=lum(k);n++;}
-   if(rgba[k+3]&&rgba[k]>rgba[k+2]){si++;siEdge||=edge;}
+   if(edge){border+=lum(k);n++;if(blueBackdrop(rgba[k],rgba[k+1],rgba[k+2]))blueBorder++;}
+   if(rgba[k+3]&&rgba[k]>rgba[k+2]&&!whiteReflection(rgba[k],rgba[k+1],rgba[k+2])){si++;siEdge||=edge;}
   }
-  if(si<20||siEdge||si>.9*(x1-x0+1)*(y1-y0+1)){
+  if(n&&blueBorder/n>=.25)used='blue';
+  else if(si<20||siEdge||si>.9*(x1-x0+1)*(y1-y0+1)){
    const candidate=border/Math.max(1,n)>=128?'light':'dark';
    let eligible=0,touch=false;
    for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
@@ -268,13 +306,20 @@ function segment(rgba,w,h,roi,settings={}){
   }
  }
  let rawCount=0;
+ const white=used==='blue'?new Uint8Array(rawMask.length):null;
  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
-  const i=y*w+x,k=i*4,R=rgba[k],B=rgba[k+2];
-  if(rgba[k+3]>0&&(used==='si'?R>B:used==='light'?lum(k)<255-threshold:lum(k)>threshold)){
+  const i=y*w+x,k=i*4,R=rgba[k],G=rgba[k+1],B=rgba[k+2];
+  if(!rgba[k+3])continue;
+  const reflection=whiteReflection(R,G,B);
+  if(white&&reflection){white[i]=1;continue;}
+  const foreground=used==='blue'?(!blueBackdrop(R,G,B)&&R-B>=Math.max(9,Math.max(R,G,B)*.07)&&R>=G*.94):
+   used==='si'?R>B&&!reflection:used==='light'?lum(k)<255-threshold:lum(k)>threshold;
+  if(foreground){
    rawMask[i]=1;rawCount++;
    if(x===x0||x===x1||y===y0||y===y1)touches=true;
   }
  }
+ if(white&&rawCount>=20)rawCount+=fillInteriorReflections(rawMask,white,w,x0,y0,x1,y1,rawCount);
  const {mask,applied}=smoothSilhouette(rawMask,w,x0,y0,x1,y1,rawCount);
  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
   const i=y*w+x,k=i*4;
@@ -924,7 +969,7 @@ $('roiMode').onclick=()=>{resetFocusTarget();pointerMode='roi';scalePoints=[];dr
 $('viewOriginal').onclick=()=>setView('original');$('viewSI').onclick=()=>setView('si');
 function setView(v){mode=v;$('viewOriginal').setAttribute('aria-pressed',String(v==='original'));$('viewSI').setAttribute('aria-pressed',String(v==='si'));$('siPreview').style.visibility=v==='si'?'visible':'hidden';}
 function smallFrame(maxWidth=320){const v=$('video');if(!cameraReady())throw Error('Câmera sem frames');const c=document.createElement('canvas'),w=Math.min(v.videoWidth,maxWidth),h=Math.round(v.videoHeight*w/v.videoWidth);c.width=w;c.height=h;const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(v,0,0,w,h);return {canvas:c,w,h,rgba:ctx.getImageData(0,0,w,h).data.buffer};}
-function paintCut(value,w,h){const c=$('siPreview');c.width=w;c.height=h;const ctx=c.getContext('2d'),data=ctx.createImageData(w,h);data.data.set(value.cut);ctx.putImageData(data,0,0);$('siState').textContent=({si:'SI > 0,00',light:'Contraste · fundo claro',dark:'Contraste · fundo escuro'}[value.used]||'Máscara')+' · '+fmt(value.count*100/(w*h),1)+'% mantido';}
+function paintCut(value,w,h){const c=$('siPreview');c.width=w;c.height=h;const ctx=c.getContext('2d'),data=ctx.createImageData(w,h);data.data.set(value.cut);ctx.putImageData(data,0,0);$('siState').textContent=({si:'SI · branco filtrado',blue:'Fundo azul · reflexos filtrados',light:'Contraste · fundo claro',dark:'Contraste · fundo escuro'}[value.used]||'Máscara')+' · '+fmt(value.count*100/(w*h),1)+'% mantido';}
 async function findFocusTarget(){
  const f=smallFrame(),out=await previewProcessor?.request('segment',{rgba:f.rgba,w:f.w,h:f.h,roi,segmentation:scannerSegmentation()},[f.rgba],2500);
  return out?.focusPoint??null;
@@ -988,7 +1033,7 @@ function acquisitionConfig(){
  const seconds=Number($('turnSeconds').value),target=Number($('targetFrames').value),turns=Number($('scannerTurns').value),segmentation=scannerSegmentation();
  if(!Number.isFinite(seconds)||seconds<1||seconds>600)throw Error('Tempo esperado de 360° inválido.');
  if(![12,24,36,48].includes(target)||![1,2,3].includes(turns))throw Error('Confira o número de vistas e de voltas.');
- if(!['auto','si','light','dark'].includes(segmentation.mode)||!Number.isInteger(segmentation.threshold)||segmentation.threshold<0||segmentation.threshold>255)throw Error('Confira o modo e o limiar da segmentação.');
+ if(!['auto','si','blue','light','dark'].includes(segmentation.mode)||!Number.isInteger(segmentation.threshold)||segmentation.threshold<0||segmentation.threshold>255)throw Error('Confira o modo e o limiar da segmentação.');
  return {config:config(),seconds,target,turns,segmentation};
 }
 function acquisitionStart(r){
@@ -1075,7 +1120,7 @@ function showFinalSilhouette(item){
  c.width=Math.round(f.w*scale);c.height=Math.round(f.h*scale);
  const ctx=c.getContext('2d');ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
  ctx.drawImage(source,0,0,c.width,c.height);
- message.textContent='Vista a '+fmt(f.time,2)+' s após o início do giro · '+({si:'SI',light:'fundo claro',dark:'fundo escuro'}[f.segmentationUsed]||'silhueta')+(f.maskSmoothing==='binomial_5x5'?' · contorno suavizado':'')+(f.touches?' · silhueta toca a borda da região':'.');
+ message.textContent='Vista a '+fmt(f.time,2)+' s após o início do giro · '+({si:'SI',blue:'fundo azul',light:'fundo claro',dark:'fundo escuro'}[f.segmentationUsed]||'silhueta')+(f.maskSmoothing==='binomial_5x5'?' · contorno suavizado':'')+(f.touches?' · silhueta toca a borda da região':'.');
 }
 
 // Estimate in original-camera pixels, integrating unit-height sections from SI masks.
