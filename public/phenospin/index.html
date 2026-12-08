@@ -1,4 +1,4 @@
-<!doctype html><html lang="pt-BR" data-theme="normal"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PhenoSpin Studio 3.9</title><meta name="color-scheme" content="light dark"><script>
+<!doctype html><html lang="pt-BR" data-theme="normal"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PhenoSpin Studio 3.10</title><meta name="color-scheme" content="light dark"><script>
 (() => {
   const key = 'phenospin-studio.theme';
   const root = document.documentElement;
@@ -167,7 +167,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin:20px 0}
 
 </style></head><body><header class="top">
 <div class="top-inner">
-  <div class="brand"><b class="mark" aria-hidden="true">P</b><div><h1>PhenoSpin <span>Studio 3.9</span></h1><small>PROJETO PÃO · AQUISIÇÃO E ANÁLISE</small></div></div>
+  <div class="brand"><b class="mark" aria-hidden="true">P</b><div><h1>PhenoSpin <span>Studio 3.10</span></h1><small>PROJETO PÃO · AQUISIÇÃO E ANÁLISE</small></div></div>
   <div class="top-actions">
     <div class="theme-picker" id="themePicker" role="group" aria-label="Tema da interface">
       <button type="button" data-theme-option="normal" aria-pressed="true">Normal</button>
@@ -195,7 +195,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin:20px 0}
 <section class="card result"><div><h2>Resultado da análise</h2><p id="result">Nenhuma captura nesta sessão.</p><p id="finalizationTime" class="help" role="status"></p><p id="texture">Textura em cinza: aguardando amostra.</p></div><div class="toolbar"><button id="download" disabled>Vídeo original</button><button id="package" disabled>ZIP da análise</button></div></section>
 <section class="card" id="finalSilhouette" hidden aria-labelledby="finalSilhouetteTitle">
   <div class="cardhead"><h2 id="finalSilhouetteTitle">Silhueta da análise</h2></div>
-  <canvas id="silhouetteCanvas" role="img" aria-label="Máscara binária da vista representativa da captura"></canvas>
+  <canvas id="silhouetteCanvas" role="img" aria-label="Silhueta dourada da amostra sobre fundo azul"></canvas>
   <p class="help" id="silhouetteMessage"></p>
 </section>
 <details class="card"><summary>Calibração e escala</summary><p id="calState">Modo pixels — volume em px³ equivalentes.</p><p class="help">Sem calibração métrica, o volume é estimado em px³ equivalentes pela projeção ortográfica, na resolução original da câmera. Para comparar amostras, mantenha câmera, zoom, distância e enquadramento fixos.</p><div class="formgrid"><div><h3>Referência de comprimento</h3><p class="help">Coloque uma referência no plano do eixo, paralela à imagem. Marque dois pontos e informe a distância. Este modo usa aproximação ortográfica; não corrige perspectiva.</p><button id="markScale">Marcar dois pontos</button><label>Distância entre os pontos (cm)<input id="referenceCm" type="number" min="0.01" step="0.01" value="10"></label><p id="scalePixels">Nenhum ponto marcado.</p><button id="saveScale">Aplicar escala</button></div><div><h3>Geometria da câmera + mesa</h3><p class="help">Importe o JSON das versões anteriores com calibration.K, dist, width, height, camera_label e pose.R, t, origin em mm. Usa projeção com perspectiva e distorção.</p><input id="calFile" type="file" accept=".json"><label>Raio do espaço de reconstrução (mm)<input id="radiusMm" type="number" min="5" max="300" value="80"></label><label>Altura do espaço (mm)<input id="heightMm" type="number" min="5" max="500" value="150"></label></div></div><label class="check"><input id="calConfirmed" type="checkbox">Confirmo que a câmera, foco, enquadramento e eixo permanecem na posição da calibração.</label><button id="clearCal">Usar modo pixels</button><button id="exportCal">Exportar calibração</button><p class="help">Mudanças detectáveis de câmera, resolução, foco ou região invalidam a escala. Mudanças físicas de posição exigem nova referência e não são detectáveis automaticamente.</p></details>
@@ -204,7 +204,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin:20px 0}
 <div class="cardhead"><h2 id="historyTitle">Planilha de medições</h2><div class="toolbar"><button type="button" id="excel">Baixar Excel</button><button type="button" id="csv">Baixar CSV</button></div></div>
 <p class="help">Uma linha por medição. FIDs repetidos mantêm registros separados. Horários de Brasília.</p>
 <div class="tablewrap"><table><thead><tr><th scope="col">FID</th><th scope="col">Início da medição</th><th scope="col">Fim da medição</th><th scope="col">Status</th><th scope="col">Volume</th><th scope="col">Abrir</th></tr></thead><tbody id="historyRows"></tbody></table></div></section>
-<details class="card"><summary>Diagnóstico</summary><pre id="log"></pre><button id="downloadLog">Baixar diagnóstico</button></details><footer>PhenoSpin Studio 3.9 · Processamento local · SI &gt; 0,00</footer>
+<details class="card"><summary>Diagnóstico</summary><pre id="log"></pre><button id="downloadLog">Baixar diagnóstico</button></details><footer>PhenoSpin Studio 3.10 · Processamento local · SI &gt; 0,00</footer>
 <script id="workerSource" type="text/plain">'use strict';
 const HullCore=(()=>{
 function smoothSilhouette(raw,w,x0,y0,x1,y1,count){
@@ -853,9 +853,10 @@ function showFinalSilhouette(item){
  if(!f){message.textContent='A captura não produziu uma silhueta SI utilizável.';return;}
  const source=document.createElement('canvas');source.width=f.w;source.height=f.h;
  const original=source.getContext('2d'),image=original.createImageData(f.w,f.h);
+ const bread=[217,161,94],blue=[29,76,130];
  for(let i=0;i<f.mask.length;i++){
-  const k=i*4,v=f.mask[i]?0:255;
-  image.data[k]=image.data[k+1]=image.data[k+2]=v;image.data[k+3]=255;
+  const k=i*4,[r,g,b]=f.mask[i]?bread:blue;
+  image.data[k]=r;image.data[k+1]=g;image.data[k+2]=b;image.data[k+3]=255;
  }
  original.putImageData(image,0,0);
  const scale=Math.min(3,1200/Math.max(f.w,f.h));
