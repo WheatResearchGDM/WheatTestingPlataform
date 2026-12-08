@@ -1,4 +1,4 @@
-<!doctype html><html lang="pt-BR" data-theme="normal"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PhenoSpin Studio 3.7</title><meta name="color-scheme" content="light dark"><script>
+<!doctype html><html lang="pt-BR" data-theme="normal"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PhenoSpin Studio 3.8</title><meta name="color-scheme" content="light dark"><script>
 (() => {
   const key = 'phenospin-studio.theme';
   const root = document.documentElement;
@@ -167,7 +167,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin:20px 0}
 
 </style></head><body><header class="top">
 <div class="top-inner">
-  <div class="brand"><b class="mark" aria-hidden="true">P</b><div><h1>PhenoSpin <span>Studio 3.7</span></h1><small>PROJETO PÃO · AQUISIÇÃO E ANÁLISE</small></div></div>
+  <div class="brand"><b class="mark" aria-hidden="true">P</b><div><h1>PhenoSpin <span>Studio 3.8</span></h1><small>PROJETO PÃO · AQUISIÇÃO E ANÁLISE</small></div></div>
   <div class="top-actions">
     <div class="theme-picker" id="themePicker" role="group" aria-label="Tema da interface">
       <button type="button" data-theme-option="normal" aria-pressed="true">Normal</button>
@@ -179,7 +179,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin:20px 0}
 </header>
 <main>
 <div id="compatibility" class="help"></div><div id="status" role="status">Preparando câmera e mesa giratória…</div>
-<section class="connections"><div><span class="step" aria-hidden="true"></span><b>Câmera</b><select id="camera" aria-label="Câmera"><option value="">Câmera padrão</option></select><button id="openCamera">Abrir câmera</button><small id="cameraState">Desligada</small></div><div><span class="step" aria-hidden="true"></span><b>Mesa giratória</b><button id="connect">Conectar Bluetooth</button><button id="disconnect" class="quiet">Desconectar</button><small id="bleState">Desconectada</small><div class="rotation-control"><label for="rotationSpeed">Velocidade do giro</label><select id="rotationSpeed" aria-describedby="rotationHint"><option value="900">Rápida</option><option value="1200" selected>Normal</option><option value="1800">Lenta</option><option value="2500">Detalhada</option><option value="custom">Personalizada</option></select><small id="rotationHint" aria-live="polite"></small></div></div><section class="scanner-card" aria-labelledby="scannerTitle">
+<section class="connections"><div><span class="step" aria-hidden="true"></span><b>Câmera</b><select id="camera" aria-label="Câmera"><option value="">Câmera padrão</option></select><button id="openCamera">Abrir câmera</button><small id="cameraState">Desligada</small><button type="button" id="focusCamera" disabled>Focar e travar</button><small id="focusState" role="status">Foco · aguardando câmera</small></div><div><span class="step" aria-hidden="true"></span><b>Mesa giratória</b><button id="connect">Conectar Bluetooth</button><button id="disconnect" class="quiet">Desconectar</button><small id="bleState">Desconectada</small><div class="rotation-control"><label for="rotationSpeed">Velocidade do giro</label><select id="rotationSpeed" aria-describedby="rotationHint"><option value="900">Rápida</option><option value="1200" selected>Normal</option><option value="1800">Lenta</option><option value="2500">Detalhada</option><option value="custom">Personalizada</option></select><small id="rotationHint" aria-live="polite"></small></div></div><section class="scanner-card" aria-labelledby="scannerTitle">
   <h2 id="scannerTitle">Ajustes do scanner</h2>
   <div class="scanner-grid">
     <label>Vistas por volta<select id="targetFrames"><option value="12" selected>12</option><option value="24">24</option><option value="36">36</option><option value="48">48</option></select></label>
@@ -204,7 +204,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin:20px 0}
 <div class="cardhead"><h2 id="historyTitle">Planilha de medições</h2><div class="toolbar"><button type="button" id="excel">Baixar Excel</button><button type="button" id="csv">Baixar CSV</button></div></div>
 <p class="help">Uma linha por medição. FIDs repetidos mantêm registros separados. Horários de Brasília.</p>
 <div class="tablewrap"><table><thead><tr><th scope="col">FID</th><th scope="col">Início da medição</th><th scope="col">Fim da medição</th><th scope="col">Status</th><th scope="col">Volume</th><th scope="col">Abrir</th></tr></thead><tbody id="historyRows"></tbody></table></div></section>
-<details class="card"><summary>Diagnóstico</summary><pre id="log"></pre><button id="downloadLog">Baixar diagnóstico</button></details><footer>PhenoSpin Studio 3.7 · Processamento local · SI &gt; 0,00</footer>
+<details class="card"><summary>Diagnóstico</summary><pre id="log"></pre><button id="downloadLog">Baixar diagnóstico</button></details><footer>PhenoSpin Studio 3.8 · Processamento local · SI &gt; 0,00</footer>
 <script id="workerSource" type="text/plain">'use strict';
 const HullCore=(()=>{
 function segment(rgba,w,h,roi,settings={}){
@@ -297,7 +297,7 @@ function zip(entries){
   const size=directory.reduce((s,b)=>s+b.length,0),end=new Uint8Array(22),e=new DataView(end.buffer);e.setUint32(0,0x06054b50,true);e.setUint16(8,entries.length,true);e.setUint16(10,entries.length,true);e.setUint32(12,size,true);e.setUint32(16,offset,true);
   return new Blob([...parts,...directory,end],{type:'application/zip'});
 }
-const fields=['fid','id','started','finished','start_date','start_time','end_date','end_time','duration_s','motor_delay_us','turn_expected_s','turns_requested','views_per_turn','segmentation_mode','segmentation_threshold','segmentation_used','status','mode','volume_relative','volume_px3','volume_px3_estimated','volume_method','volume_estimate_views','volume_estimate_clipped','volume_cm3','finalization_ms','width','depth','height','units','gray_mean','gray_std','contrast','visual_roughness','frames','si_threshold','calibration_id','max_angular_gap_deg','angle_source','quality','processing_error','rotation_confirmed','capture_reason','frames_usable','frames_used_3d','frames_rejected_si','frames_at_roi_edge','frames_dropped_busy','frames_captured','frames_target','frames_capture_skipped','silhouette_area_mean_px2','silhouette_area_max_px2','frame_processing_warnings','recording_error','stop_error'];
+const fields=['fid','id','started','finished','start_date','start_time','end_date','end_time','duration_s','motor_delay_us','camera_focus','turn_expected_s','turns_requested','views_per_turn','segmentation_mode','segmentation_threshold','segmentation_used','status','mode','volume_relative','volume_px3','volume_px3_estimated','volume_method','volume_estimate_views','volume_estimate_clipped','volume_cm3','finalization_ms','width','depth','height','units','gray_mean','gray_std','contrast','visual_roughness','frames','si_threshold','calibration_id','max_angular_gap_deg','angle_source','quality','processing_error','rotation_confirmed','capture_reason','frames_usable','frames_used_3d','frames_rejected_si','frames_at_roi_edge','frames_dropped_busy','frames_captured','frames_target','frames_capture_skipped','silhouette_area_mean_px2','silhouette_area_max_px2','frame_processing_warnings','recording_error','stop_error'];
 function column(index){let s='';for(index++;index>0;index=Math.floor((index-1)/26))s=String.fromCharCode(65+(index-1)%26)+s;return s;}
 function xlsx(rows){
   const data=[fields,...rows.map(row=>fields.map(k=>row[k]??''))],sheet='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" state="frozen"/></sheetView></sheetViews><sheetData>'+data.map((row,i)=>`<row r="${i+1}">`+row.map((value,j)=>{const ref=column(j)+(i+1);return typeof value==='number'&&Number.isFinite(value)?`<c r="${ref}"><v>${value}</v></c>`:`<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xml(value)}</t></is></c>`;}).join('')+'</row>').join('')+`</sheetData><autoFilter ref="A1:${column(fields.length-1)}${data.length}"/></worksheet>`;
@@ -322,10 +322,11 @@ g.PVFiles={zip,xlsx,crc32,stamp,safe,download,json,fields};
 const $=id=>document.getElementById(id),SERVICE='6e400001-b5a3-f393-e0a9-e50e24dcca9e',RX='6e400002-b5a3-f393-e0a9-e50e24dcca9e',TX='6e400003-b5a3-f393-e0a9-e50e24dcca9e';
 let stream=null,device=null,rx=null,tx=null,connected=false,connecting=false,intentional=false,retry=null,cameraRetry=null,cameraOpening=false,run=null,last=null,finishing=null,writeQueue=Promise.resolve(),bleBuffer='',decoder=new TextDecoder(),pendingStop=null,stopRequired=false;
 const events=[];
+let focusBusy=false,focusHeldTrack=null,focusPinned=false;
 function log(message){events.push({time:new Date().toISOString(),message});$('log').textContent=events.slice(-150).map(x=>x.time.slice(11,19)+'  '+x.message).join('\n');$('log').scrollTop=$('log').scrollHeight;}
 function status(message){$('status').textContent=message;log(message);}
 function cameraReady(){return stream?.getVideoTracks().some(t=>t.readyState==='live')&&$('video').readyState>=2;}
-function controls(){const busy=!!run||!!finishing;$('start').disabled=busy||connecting||cameraOpening||!connected||!cameraReady()||stopRequired||!!pendingStop;for(const id of ['connect','disconnect'])$(id).disabled=busy||connecting;for(const id of ['camera','openCamera'])$(id).disabled=busy||cameraOpening;for(const id of ['rotationSpeed','delay','timeout','sample'])$(id).disabled=busy;$('snapshot').disabled=!cameraReady()||busy;$('download').disabled=!last?.blob;$('package').disabled=!last?.blob;}
+function controls(){const busy=!!run||!!finishing;$('start').disabled=busy||connecting||cameraOpening||focusBusy||!connected||!cameraReady()||stopRequired||!!pendingStop;for(const id of ['connect','disconnect'])$(id).disabled=busy||connecting;for(const id of ['camera','openCamera'])$(id).disabled=busy||cameraOpening||focusBusy;for(const id of ['rotationSpeed','delay','timeout','sample'])$(id).disabled=busy||focusBusy;$('focusCamera').disabled=!cameraReady()||busy||cameraOpening||focusBusy;$('snapshot').disabled=!cameraReady()||busy||focusBusy;$('download').disabled=!last?.blob;$('package').disabled=!last?.blob;}
 function guard(fn){return async()=>{try{await fn();}catch(e){status(e.message);}finally{controls();}};}
 function bounded(promise,ms,message){return new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error(message)),ms);Promise.resolve(promise).then(v=>{clearTimeout(timer);resolve(v);},e=>{clearTimeout(timer);reject(e);});});}
 function rememberedDevice(key){
@@ -355,9 +356,10 @@ function requestCamera(id){
 async function useCamera(next){
  const previous=stream,video=$('video');stream=next;video.srcObject=next;
  try{await video.play();}catch(e){next.getTracks().forEach(track=>track.stop());stream=previous;video.srcObject=previous;throw e;}
- previous?.getTracks().forEach(track=>track.stop());
+ previous?.getTracks().forEach(track=>track.stop());focusHeldTrack=null;focusPinned=false;focusStatusFor(next.getVideoTracks()[0]);
  next.getVideoTracks()[0].addEventListener('ended',()=>{
   if(stream!==next)return;
+  focusHeldTrack=null;focusPinned=false;$('focusState').textContent='Foco · câmera desconectada';
   $('cameraState').textContent='Câmera desconectada';
   if(run)void finish('Câmera desconectada',true);
   controls();recoverCamera();
@@ -365,7 +367,7 @@ async function useCamera(next){
 }
 let manualCameraId='';
 async function openCamera(automatic=false){
- if(run||finishing||cameraOpening)return;
+ if(run||finishing||cameraOpening||focusBusy)return;
  if(!navigator.mediaDevices?.getUserMedia)throw Error('Câmera indisponível neste navegador. Abra no Edge ou Chrome.');
  cameraOpening=true;$('cameraState').textContent='Abrindo câmera…';controls();
  try{
@@ -404,7 +406,7 @@ async function openCamera(automatic=false){
 function recoverCamera(){
  clearTimeout(cameraRetry);
  cameraRetry=setTimeout(async()=>{
-  if(run||finishing){recoverCamera();return;}
+  if(run||finishing||focusBusy){recoverCamera();return;}
   try{await openCamera(true);}
   catch(e){log('Reconexão da câmera: '+e.message);if(!['NotAllowedError','SecurityError'].includes(e.name))recoverCamera();}
  },2500);
@@ -516,13 +518,90 @@ function startHardware(){
  void connect(true).catch(e=>log('Conexão automática da mesa: '+e.message));
 }
 function photo(){return new Promise((resolve,reject)=>{if(!cameraReady())return reject(Error('Câmera sem imagem.'));const c=document.createElement('canvas');c.width=$('video').videoWidth;c.height=$('video').videoHeight;c.getContext('2d').drawImage($('video'),0,0);c.toBlob(b=>b?resolve(b):reject(Error('Falha ao capturar foto.')),'image/jpeg',.92);});}
+function focusModes(track){
+ try{const modes=track?.getCapabilities?.()?.focusMode;return Array.isArray(modes)?modes:[];}
+ catch{return [];}
+}
+function focusStatusFor(track){
+ const modes=focusModes(track),current=track?.getSettings?.().focusMode;
+ $('focusState').textContent=current==='manual'?'Foco manual ativo':
+  modes.length?'Foco · ajuste automático antes da captura':'Foco · controle indisponível no navegador';
+}
+function focusConstraints(track,mode,distance){
+ const clear=constraints=>Object.fromEntries(Object.entries(constraints).filter(([key])=>key!=='focusMode'&&key!=='focusDistance'&&key!=='advanced'));
+ const current=track.getConstraints?.()||{};
+ const advanced=(current.advanced||[]).map(clear).filter(set=>Object.keys(set).length);
+ const focus={focusMode:mode};
+ if(Number.isFinite(distance))focus.focusDistance=distance;
+ return {...clear(current),advanced:[...advanced,focus]};
+}
+async function waitForFocus(track){
+ let previous=null,stable=0;
+ for(let i=0;i<9;i++){
+  await new Promise(resolve=>setTimeout(resolve,140));
+  if(track!==stream?.getVideoTracks()[0]||track.readyState!=='live')throw Error('A câmera foi desconectada durante o ajuste de foco.');
+  const distance=track.getSettings().focusDistance;
+  if(Number.isFinite(distance)&&distance===previous)stable++;else stable=0;
+  previous=distance;
+  if(i>=3&&stable>=2)break;
+ }
+ return previous;
+}
+async function prepareFocus({preserve=false,force=false}={}){
+ const track=stream?.getVideoTracks()[0],settings=track?.getSettings?.()||{},modes=focusModes(track);
+ if(!track||track.readyState!=='live')throw Error('Abra a câmera antes de ajustar o foco.');
+ if(preserve||(focusPinned&&focusHeldTrack===track&&!force)){
+  const fixed=settings.focusMode==='manual';
+  $('focusState').textContent=fixed?'Foco fixo mantido':preserve?'Foco mantido conforme calibração':'Foco da câmera mantido';
+  return fixed?'fixo':'preservado';
+ }
+ const auto=modes.includes('continuous')?'continuous':modes.includes('single-shot')?'single-shot':null;
+ if(!auto||typeof track.applyConstraints!=='function'){
+  focusStatusFor(track);
+  return settings.focusMode==='manual'?'fixo':'indisponivel';
+ }
+ focusBusy=true;$('focusState').textContent='Ajustando foco antes do giro…';controls();
+ try{
+  await track.applyConstraints(focusConstraints(track,auto));
+  const distance=await waitForFocus(track);
+  if(modes.includes('manual')&&Number.isFinite(distance)){
+   await track.applyConstraints(focusConstraints(track,'manual',distance));
+   const actual=track.getSettings();
+   if(actual.focusMode==='manual'&&actual.focusDistance===distance){
+    focusHeldTrack=track;focusPinned=force;
+    $('focusState').textContent='Foco travado para o giro';
+    return 'travado';
+   }
+  }
+  focusHeldTrack=null;focusPinned=false;
+  const reported=track.getSettings().focusMode;
+  const confirmed=reported===auto;
+  $('focusState').textContent=confirmed?'Foco automático · trava indisponível':'Controle de foco não confirmado pela câmera';
+  return confirmed?'automatico_sem_trava':'nao_confirmado';
+ }catch(e){
+  log('Foco: '+e.message);
+  if(track!==stream?.getVideoTracks()[0]||track.readyState!=='live')throw e;
+  focusHeldTrack=null;focusPinned=false;
+  $('focusState').textContent='Ajuste de foco não confirmado · usando o modo da câmera';
+  return 'nao_confirmado';
+ }finally{focusBusy=false;controls();}
+}
+$('focusCamera').onclick=guard(async()=>{
+ if(run||finishing||focusBusy||cameraOpening)return;
+ await prepareFocus({force:true});showCalibration();
+});
+
 async function start(){
- if(run||finishing||cameraOpening||connecting)return;if(!$('sample').value.trim())throw Error('Informe o FID antes de iniciar.');if(!cameraReady()||!connected)throw Error('Abra a câmera e conecte a mesa.');if(stopRequired||pendingStop)throw Error('Confirme a parada da mesa antes de iniciar uma nova rotação.');
- const capture=acquisitionConfig();
+ if(run||finishing||cameraOpening||connecting||focusBusy)return;if(!$('sample').value.trim())throw Error('Informe o FID antes de iniciar.');if(!cameraReady()||!connected)throw Error('Abra a câmera e conecte a mesa.');if(stopRequired||pendingStop)throw Error('Confirme a parada da mesa antes de iniciar uma nova rotação.');
+ const planned=acquisitionConfig();
  const delay=Number($('delay').value),limit=Number($('timeout').value);if(!Number.isInteger(delay)||delay<900||delay>5000||!Number.isFinite(limit)||limit<10||limit>900)throw Error('Confira o intervalo por passo (900 a 5.000 µs) e o limite de espera.');
- if(capture.seconds*capture.turns>=limit)throw Error('Aumente o limite sem confirmação para acomodar o tempo previsto das voltas.');
+ if(planned.seconds*planned.turns>=limit)throw Error('Aumente o limite sem confirmação para acomodar o tempo previsto das voltas.');
  if(!window.MediaRecorder)throw Error('Gravação indisponível.');const mime=['video/webm;codecs=vp8','video/webm','video/mp4'].find(m=>MediaRecorder.isTypeSupported(m));if(!mime)throw Error('Formato de gravação incompatível.');
- const r=run={id:crypto.randomUUID(),sample:$('sample').value.trim()||'pao',started:new Date().toISOString(),delay,limit,capture,parts:[],photos:[],confirmed:false,commandIssued:false,mime,eventsStart:events.length};controls();
+ const focus=await prepareFocus({preserve:$('calConfirmed').checked});
+ if(!cameraReady()||!connected||stopRequired||pendingStop)throw Error('Confira a câmera e a mesa após o ajuste de foco.');
+ const capture=acquisitionConfig();
+ if(capture.seconds*capture.turns>=limit)throw Error('Aumente o limite sem confirmação para acomodar as voltas.');
+ const r=run={id:crypto.randomUUID(),focus,sample:$('sample').value.trim()||'pao',started:new Date().toISOString(),delay,limit,capture,parts:[],photos:[],confirmed:false,commandIssued:false,mime,eventsStart:events.length};controls();
  try{
   r.recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:4000000});r.recorder.ondataavailable=e=>{if(e.data.size)r.parts.push(e.data);};r.recorder.onerror=e=>{r.recordingError=e.error?.message||'Falha na gravação';log('Erro da gravação: '+r.recordingError);if(run===r)void finish('Falha na gravação',true);};
   r.stopped=new Promise(resolve=>r.recorder.addEventListener('stop',()=>{resolve();if(run===r&&!finishing){r.recordingError=r.recordingError||'A câmera encerrou a gravação durante a volta.';void finish(r.recordingError,true);}},{once:true}));const began=new Promise(resolve=>r.recorder.addEventListener('start',()=>{r.started=new Date().toISOString();resolve();},{once:true}));r.recorder.start(500);r.recorderStarted=true;await bounded(began,5000,'A câmera não iniciou a gravação.');if(run!==r||finishing)return;
@@ -551,7 +630,7 @@ function finish(reason,stopMotor){
  try{if(r.recorder&&r.recorder.state!=='inactive')r.recorder.stop();}catch(e){r.recordingError=e.message;log(e.message);}if(r.recorderStarted){try{await bounded(r.stopped,5000,'O navegador não finalizou a gravação.');}catch(e){r.recordingError=e.message;log(e.message);}}
  const finalPhoto=bounded(photo(),3000,'Foto final indisponível').then(b=>r.photos.push({name:'fim.jpg',blob:b}),e=>log(e.message));await Promise.all([stop,r.firstPhoto,finalPhoto]);
  if(r.confirmed&&r.clock!==undefined)recordRotationTiming(r.delay,(r.endClock-r.clock)/(1000*r.capture.turns));
- const mime=r.recorder?.mimeType||r.mime,blob=new Blob(r.parts,{type:mime});last={id:r.id,sample:r.sample,started:r.started,finished:r.captureEndedAt,reason,confirmed:r.confirmed,delay:r.delay,duration:(r.endClock-(r.clock??r.endClock))/1000,mime,stopError,photos:r.photos,blob:blob.size?blob:null,recordingError:r.recordingError||null,events:events.slice(r.eventsStart)};
+ const mime=r.recorder?.mimeType||r.mime,blob=new Blob(r.parts,{type:mime});last={id:r.id,sample:r.sample,started:r.started,finished:r.captureEndedAt,reason,confirmed:r.confirmed,focus:r.focus,delay:r.delay,duration:(r.endClock-(r.clock??r.endClock))/1000,mime,stopError,photos:r.photos,blob:blob.size?blob:null,recordingError:r.recordingError||null,events:events.slice(r.eventsStart)};
  try{await enrichAnalysis(r,last);}catch(e){last.analysisStatus='falha';last.processingError=e.message;log('Análise: '+e.message);}let stored=false;
   try{await bounded(saveLast(last),15000,'Salvamento local sem confirmação');stored=true;log('Captura salva no navegador.');}catch(e){log('Não foi possível confirmar o salvamento: '+e.message+' Baixe os arquivos nesta sessão.');}
  $('result').textContent=(r.confirmed?'Volta confirmada. ':'Captura interrompida ou sem confirmação de volta. ')+r.photos.length+' fotos · '+(blob.size/1048576).toFixed(1)+' MB de vídeo. '+reason;
@@ -831,7 +910,11 @@ async function enrichAnalysis(r,item){
  $('modelMessage').textContent='Finalizando reconstrução 3D…';
  try{
   if(!p)throw Error(item.processingError||'Reconstrução não iniciada');
-  const geometryChanged=!sameSignature(p.config.signature,currentSignature());
+  const endSignature=currentSignature(),initial=p.config.signature;
+  // Continuous autofocus can vary the reported focus distance during uncalibrated captures.
+  const geometryChanged=p.config.kind==='relative'&&r.focus!=='travado'&&r.focus!=='fixo'
+   ?!sameSignature({...initial,focusDistance:null},{...endSignature,focusDistance:null})
+   :!sameSignature(initial,endSignature);
   const timeoutMessage='A reconstrução ultrapassou a janela de 20 s após a captura.';
   await bounded(p.task,finalizationTimeRemaining(deadline),timeoutMessage);
   item.frameData=p.frames.slice().sort((a,b)=>a.time-b.time);
@@ -914,7 +997,7 @@ function historyRows(){
 function rowOf(item){
  const m=item.model,valid=item.analysisStatus==='concluida'&&m?.valid;
  const estimate=valid?null:item.pixelEstimate??estimatePixelVolume(item);
- return {fid:item.fid||item.sample,id:item.id,started:item.started,finished:item.finished,...measurementFields(item.started,item.finished),duration_s:item.duration,motor_delay_us:item.delay??null,turn_expected_s:item.context?.expectedSeconds??null,turns_requested:item.context?.turns??null,views_per_turn:item.context?.viewsPerTurn??null,
+ return {fid:item.fid||item.sample,id:item.id,started:item.started,finished:item.finished,...measurementFields(item.started,item.finished),duration_s:item.duration,motor_delay_us:item.delay??null,camera_focus:item.focus??null,turn_expected_s:item.context?.expectedSeconds??null,turns_requested:item.context?.turns??null,views_per_turn:item.context?.viewsPerTurn??null,
   segmentation_mode:item.context?.segmentation?.mode??null,segmentation_threshold:item.context?.segmentation?.threshold??null,
   segmentation_used:[...new Set((item.frameData||[]).map(frame=>frame.segmentationUsed).filter(Boolean))].join(', ')||null,
   status:item.analysisStatus||'parcial',mode:item.context?.config.kind||'relative',
@@ -965,7 +1048,7 @@ $('saveScale').onclick=guard(async()=>{if(run||finishing)throw Error('Aguarde a 
 function validatePerspective(data){const c=data.calibration,p=data.pose,mat=(m,n)=>Array.isArray(m)&&m.length===n&&m.every(r=>Array.isArray(r)&&r.length===n&&r.every(finite)),vec=(v,n)=>Array.isArray(v)&&v.length===n&&v.every(finite);if(!c||!p||!mat(c.K,3)||!vec(c.dist,5)||!mat(p.R,3)||!vec(p.t,3)||!vec(p.origin,3)||!(c.width>0&&c.height>0&&c.K[0][0]>0&&c.K[1][1]>0)||!c.camera_label)throw Error('JSON de geometria incompleto ou inválido');for(let i=0;i<3;i++)for(let j=0;j<3;j++)if(Math.abs(p.R[i].reduce((s,v,k)=>s+v*p.R[j][k],0)-+(i===j))>.01)throw Error('Rotação de referência inválida');const R=p.R,det=R[0][0]*(R[1][1]*R[2][2]-R[1][2]*R[2][1])-R[0][1]*(R[1][0]*R[2][2]-R[1][2]*R[2][0])+R[0][2]*(R[1][0]*R[2][1]-R[1][1]*R[2][0]);if(Math.abs(det-1)>.01||c.K[2][0]!==0||c.K[2][1]!==0||c.K[2][2]!==1||c.K[0][1]!==0||c.K[1][0]!==0||p.t[2]<=0)throw Error('Geometria de projeção inválida');const s=currentSignature();if(s.width!==c.width||s.height!==c.height||s.label!==c.camera_label)throw Error('Câmera/resolução diferente da calibração importada');return {kind:'perspective',calibration:c,pose:p};}
 $('calFile').onchange=guard(async()=>{if(run||finishing)throw Error('Aguarde a captura terminar');if(!cameraReady())throw Error('Abra a câmera antes de importar');const f=$('calFile').files[0];if(!f)return;if(f.size>5e6)throw Error('JSON excessivo');const data=JSON.parse(await f.text());if(data.signature&&data.parameters){if(!sameSignature(data.signature,currentSignature()))throw Error('Calibração incompatível com câmera/região');if(data.parameters.kind==='perspective')validatePerspective(data.parameters);else if(data.parameters.kind!=='scale'||!finite(data.parameters.cmPerUnit)||data.parameters.cmPerUnit<=0)throw Error('Escala inválida');cal=data;}else cal={id:crypto.randomUUID(),created:new Date().toISOString(),signature:currentSignature(),parameters:validatePerspective(data)};$('calConfirmed').checked=false;localStorage.setItem('phenospin3cal',JSON.stringify(cal));showCalibration();});
 $('clearCal').onclick=()=>{if(run||finishing)return;cal=null;$('calConfirmed').checked=false;localStorage.removeItem('phenospin3cal');showCalibration();};$('calConfirmed').onchange=showCalibration;$('exportCal').onclick=()=>{if(cal)PVFiles.download(PVFiles.json(cal),'PhenoSpin_calibracao.json');};
-const baseControls=controls;controls=function(){baseControls();const busy=!!run||!!finishing;$('package').disabled=!last||busy;for(const id of ['roiMode','roiReset','markScale','saveScale','clearCal','calFile','calConfirmed','referenceCm','radiusMm','heightMm','turnSeconds','targetFrames','scannerTurns','thresholdMode','scannerThreshold','gridSize','qr'])$(id).disabled=busy;$('phase').textContent=finishing?'Finalizando':run?'Capturando':stopRequired?'Aguardando confirmação de STOP':cameraReady()&&connected?(last?.analysisStatus==='concluida'?'Concluída · pronta para próxima':'Pronto'):connecting?'Conectando':'Conectar equipamentos';};
+const baseControls=controls;controls=function(){baseControls();const busy=!!run||!!finishing||focusBusy;$('package').disabled=!last||busy;for(const id of ['roiMode','roiReset','markScale','saveScale','clearCal','calFile','calConfirmed','referenceCm','radiusMm','heightMm','turnSeconds','targetFrames','scannerTurns','thresholdMode','scannerThreshold','gridSize','qr'])$(id).disabled=busy;$('phase').textContent=finishing?'Finalizando':run?'Capturando':stopRequired?'Aguardando confirmação de STOP':cameraReady()&&connected?(last?.analysisStatus==='concluida'?'Concluída · pronta para próxima':'Pronto'):connecting?'Conectando':'Conectar equipamentos';};
 try{cal=JSON.parse(localStorage.getItem('phenospin3cal')||'null');const savedROI=cal?.signature?.roi;if(Array.isArray(savedROI)&&savedROI.length===4&&savedROI.every(v=>finite(v)&&v>=0&&v<=1)&&savedROI[2]-savedROI[0]>=.1&&savedROI[3]-savedROI[1]>=.1)roi=[...savedROI];}catch{}$('calConfirmed').checked=false;
 $('video').addEventListener('loadedmetadata',()=>{$('cameraView').style.aspectRatio=$('video').videoWidth+'/'+$('video').videoHeight;drawROI();showCalibration();controls();});
 $('compatibility').textContent=[!isSecureContext?'Abra em HTTPS ou localhost se os dispositivos forem bloqueados.':'',!navigator.bluetooth?'Web Bluetooth não disponível: use um navegador compatível.':'',!navigator.mediaDevices?.getUserMedia?'API da câmera indisponível.':'',!window.MediaRecorder?'Gravação não suportada.':''].filter(Boolean).join(' ');
