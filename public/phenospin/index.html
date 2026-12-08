@@ -1,4 +1,4 @@
-<!doctype html><html lang="pt-BR" data-theme="normal"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PhenoSpin Studio 3.8</title><meta name="color-scheme" content="light dark"><script>
+<!doctype html><html lang="pt-BR" data-theme="normal"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PhenoSpin Studio 3.9</title><meta name="color-scheme" content="light dark"><script>
 (() => {
   const key = 'phenospin-studio.theme';
   const root = document.documentElement;
@@ -122,7 +122,7 @@ p{line-height:1.55}
 .cameraView video,.cameraView canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}
 #siPreview{visibility:hidden;background:repeating-conic-gradient(var(--line) 0% 25%,var(--surface-alt) 0% 50%) 50% / 20px 20px}
 #roiOverlay{touch-action:none;cursor:crosshair}
-#silhouetteCanvas{width:min(100%,440px);height:auto;image-rendering:pixelated;border:1px solid var(--line);border-radius:9px}
+#silhouetteCanvas{width:min(100%,440px);height:auto;image-rendering:auto;border:1px solid var(--line);border-radius:9px}
 #model{display:block;width:100%;height:auto;aspect-ratio:760/540;background:var(--chart-map);border:1px solid var(--line);border-radius:9px;touch-action:none;cursor:grab}
 .toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
 .toolbar button{font-size:12px}
@@ -167,7 +167,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin:20px 0}
 
 </style></head><body><header class="top">
 <div class="top-inner">
-  <div class="brand"><b class="mark" aria-hidden="true">P</b><div><h1>PhenoSpin <span>Studio 3.8</span></h1><small>PROJETO PÃO · AQUISIÇÃO E ANÁLISE</small></div></div>
+  <div class="brand"><b class="mark" aria-hidden="true">P</b><div><h1>PhenoSpin <span>Studio 3.9</span></h1><small>PROJETO PÃO · AQUISIÇÃO E ANÁLISE</small></div></div>
   <div class="top-actions">
     <div class="theme-picker" id="themePicker" role="group" aria-label="Tema da interface">
       <button type="button" data-theme-option="normal" aria-pressed="true">Normal</button>
@@ -204,11 +204,33 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin:20px 0}
 <div class="cardhead"><h2 id="historyTitle">Planilha de medições</h2><div class="toolbar"><button type="button" id="excel">Baixar Excel</button><button type="button" id="csv">Baixar CSV</button></div></div>
 <p class="help">Uma linha por medição. FIDs repetidos mantêm registros separados. Horários de Brasília.</p>
 <div class="tablewrap"><table><thead><tr><th scope="col">FID</th><th scope="col">Início da medição</th><th scope="col">Fim da medição</th><th scope="col">Status</th><th scope="col">Volume</th><th scope="col">Abrir</th></tr></thead><tbody id="historyRows"></tbody></table></div></section>
-<details class="card"><summary>Diagnóstico</summary><pre id="log"></pre><button id="downloadLog">Baixar diagnóstico</button></details><footer>PhenoSpin Studio 3.8 · Processamento local · SI &gt; 0,00</footer>
+<details class="card"><summary>Diagnóstico</summary><pre id="log"></pre><button id="downloadLog">Baixar diagnóstico</button></details><footer>PhenoSpin Studio 3.9 · Processamento local · SI &gt; 0,00</footer>
 <script id="workerSource" type="text/plain">'use strict';
 const HullCore=(()=>{
+function smoothSilhouette(raw,w,x0,y0,x1,y1,count){
+ // A separable binomial filter rounds stair-steps without repeatedly eroding the sample.
+ if(count<20||x1-x0<4||y1-y0<4)return {mask:raw,applied:false};
+ const horizontal=new Uint8Array(raw.length),filtered=new Uint8Array(raw.length);
+ for(let y=y0;y<=y1;y++){
+  const row=y*w;
+  for(let x=x0;x<=x1;x++){
+   horizontal[row+x]=raw[row+Math.max(x0,x-2)]+4*raw[row+Math.max(x0,x-1)]+6*raw[row+x]+4*raw[row+Math.min(x1,x+1)]+raw[row+Math.min(x1,x+2)];
+  }
+ }
+ let area=0;
+ for(let y=y0;y<=y1;y++){
+  const a=Math.max(y0,y-2)*w,b=Math.max(y0,y-1)*w,c=y*w,d=Math.min(y1,y+1)*w,e=Math.min(y1,y+2)*w;
+  for(let x=x0;x<=x1;x++){
+   const value=horizontal[a+x]+4*horizontal[b+x]+6*horizontal[c+x]+4*horizontal[d+x]+horizontal[e+x];
+   const active=value>128||(value===128&&raw[c+x]===1);
+   if(active){filtered[c+x]=1;area++;}
+  }
+ }
+ // Keep the original when smoothing would substantially alter a thin or very small shape.
+ return area>=.85*count&&area<=1.15*count?{mask:filtered,applied:true}:{mask:raw,applied:false};
+}
 function segment(rgba,w,h,roi,settings={}){
- const mask=new Uint8Array(w*h),gray=new Uint8Array(w*h),cut=new Uint8ClampedArray(rgba.length),[l,t,r,b]=roi;
+ const rawMask=new Uint8Array(w*h),gray=new Uint8Array(w*h),cut=new Uint8ClampedArray(rgba.length),[l,t,r,b]=roi;
  let count=0,sum=0,sq=0,touches=false;const x0=Math.floor(l*w),x1=Math.ceil(r*w)-1,y0=Math.floor(t*h),y1=Math.ceil(b*h)-1;
 
  const mode=settings.mode||'si',threshold=settings.threshold??128;
@@ -232,10 +254,25 @@ function segment(rgba,w,h,roi,settings={}){
    if(eligible>0&&eligible<.9*(x1-x0+1)*(y1-y0+1)&&(si<20||!touch))used=candidate;
   }
  }
- for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){const i=y*w+x,k=i*4,R=rgba[k],B=rgba[k+2];if(rgba[k+3]>0&&(used==='si'?R>B:used==='light'?lum(k)<255-threshold:lum(k)>threshold)){mask[i]=1;const g=Math.round(.299*R+.587*rgba[k+1]+.114*B);gray[i]=g;cut.set(rgba.subarray(k,k+4),k);count++;sum+=g;sq+=g*g;if(x===x0||x===x1||y===y0||y===y1)touches=true;}}
+ let rawCount=0;
+ for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+  const i=y*w+x,k=i*4,R=rgba[k],B=rgba[k+2];
+  if(rgba[k+3]>0&&(used==='si'?R>B:used==='light'?lum(k)<255-threshold:lum(k)>threshold)){
+   rawMask[i]=1;rawCount++;
+   if(x===x0||x===x1||y===y0||y===y1)touches=true;
+  }
+ }
+ const {mask,applied}=smoothSilhouette(rawMask,w,x0,y0,x1,y1,rawCount);
+ for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+  const i=y*w+x,k=i*4;
+  if(!mask[i])continue;
+  const g=Math.round(lum(k));gray[i]=g;cut.set(rgba.subarray(k,k+4),k);
+  count++;sum+=g;sq+=g*g;
+  if(x===x0||x===x1||y===y0||y===y1)touches=true;
+ }
  let grad=0,lap=0,n=0;
  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;if(mask[i]&&mask[i-1]&&mask[i+1]&&mask[i-w]&&mask[i+w]){const dx=(gray[i+1]-gray[i-1])/2,dy=(gray[i+w]-gray[i-w])/2;grad+=dx*dx+dy*dy;lap+=Math.abs(gray[i-1]+gray[i+1]+gray[i-w]+gray[i+w]-4*gray[i]);n++;}}
- return {mask,gray,cut,count,touches,used,texture:{mean:count?sum/count:null,std:count?Math.sqrt(Math.max(0,sq/count-(sum/count)**2)):null,contrast:n?Math.sqrt(grad/n):null,roughness:n?lap/n:null}};
+ return {mask,gray,cut,count,rawCount,touches,used,smoothing:applied?'binomial_5x5':'original',texture:{mean:count?sum/count:null,std:count?Math.sqrt(Math.max(0,sq/count-(sum/count)**2)):null,contrast:n?Math.sqrt(grad/n):null,roughness:n?lap/n:null}};
 }
 function projection(x,y,z,angle,c,w,h){
  const co=Math.cos(angle),si=Math.sin(angle),xx=co*x-si*y,yy=si*x+co*y;
@@ -244,11 +281,17 @@ function projection(x,y,z,angle,c,w,h){
  const q=p.R.map((row,i)=>row[0]*bx+row[1]*by+row[2]*bz+p.t[i]);if(q[2]<=0)return [-1,-1];const a=q[0]/q[2],d=q[1]/q[2],rs=a*a+d*d,[k1,k2,p1,p2,k3]=k.dist,rad=1+k1*rs+k2*rs*rs+k3*rs*rs*rs;
  return [(k.K[0][0]*(a*rad+2*p1*a*d+p2*(rs+2*a*a))+k.K[0][2])*w/k.width,(k.K[1][1]*(d*rad+p1*(rs+2*d*d)+2*p2*a*d)+k.K[1][2])*h/k.height];
 }
+function silhouetteContains(mask,w,h,x,y){
+ if(x<0||y<0||x>w-1||y>h-1)return false;
+ const a=Math.floor(x),b=Math.floor(y),fx=x-a,fy=y-b;
+ const c=Math.min(a+1,w-1),d=Math.min(b+1,h-1);
+ return (1-fy)*((1-fx)*mask[b*w+a]+fx*mask[b*w+c])+fy*((1-fx)*mask[d*w+a]+fx*mask[d*w+c])>=.5;
+}
 class Hull {
  constructor(config){this.c=config;this.frames=[];this.reset();}
  reset(){const c=this.c;this.n=c.grid;this.range=c.kind==='perspective'?c.radiusMm:1;this.step=2*this.range/this.n;this.height=c.kind==='perspective'?c.heightMm:2*(c.roi[3]-c.roi[1])/(c.roi[2]-c.roi[0])*c.imageAspect;this.nz=Math.min(100,Math.max(4,Math.ceil(this.height/this.step)));this.dz=this.height/this.nz;this.grid=new Uint8Array(this.n*this.n*this.nz).fill(1);this.colors=new Float32Array(this.grid.length);this.used=0;}
  carve(f,angle){const n=this.n;this.used++;
-  for(let z=0;z<this.nz;z++)for(let y=0;y<n;y++)for(let x=0;x<n;x++){const i=(z*n+y)*n+x;if(!this.grid[i])continue;const X=-this.range+(x+.5)*this.step,Y=-this.range+(y+.5)*this.step,Z=(z+.5)*this.dz;const [u,v]=projection(X,Y,Z,angle,this.c,f.w,f.h),px=Math.round(u),py=Math.round(v);if(px<0||py<0||px>=f.w||py>=f.h||!f.mask[py*f.w+px]){this.grid[i]=0;continue;}this.colors[i]+=f.gray[py*f.w+px];}
+  for(let z=0;z<this.nz;z++)for(let y=0;y<n;y++)for(let x=0;x<n;x++){const i=(z*n+y)*n+x;if(!this.grid[i])continue;const X=-this.range+(x+.5)*this.step,Y=-this.range+(y+.5)*this.step,Z=(z+.5)*this.dz;const [u,v]=projection(X,Y,Z,angle,this.c,f.w,f.h),px=Math.round(u),py=Math.round(v);if(!silhouetteContains(f.mask,f.w,f.h,u,v)){this.grid[i]=0;continue;}this.colors[i]+=f.gray[py*f.w+px];}
  }
  add(f){this.frames.push(f);}
  finalize(duration,confirmed,target,turns=1){
@@ -297,7 +340,7 @@ function zip(entries){
   const size=directory.reduce((s,b)=>s+b.length,0),end=new Uint8Array(22),e=new DataView(end.buffer);e.setUint32(0,0x06054b50,true);e.setUint16(8,entries.length,true);e.setUint16(10,entries.length,true);e.setUint32(12,size,true);e.setUint32(16,offset,true);
   return new Blob([...parts,...directory,end],{type:'application/zip'});
 }
-const fields=['fid','id','started','finished','start_date','start_time','end_date','end_time','duration_s','motor_delay_us','camera_focus','turn_expected_s','turns_requested','views_per_turn','segmentation_mode','segmentation_threshold','segmentation_used','status','mode','volume_relative','volume_px3','volume_px3_estimated','volume_method','volume_estimate_views','volume_estimate_clipped','volume_cm3','finalization_ms','width','depth','height','units','gray_mean','gray_std','contrast','visual_roughness','frames','si_threshold','calibration_id','max_angular_gap_deg','angle_source','quality','processing_error','rotation_confirmed','capture_reason','frames_usable','frames_used_3d','frames_rejected_si','frames_at_roi_edge','frames_dropped_busy','frames_captured','frames_target','frames_capture_skipped','silhouette_area_mean_px2','silhouette_area_max_px2','frame_processing_warnings','recording_error','stop_error'];
+const fields=['fid','id','started','finished','start_date','start_time','end_date','end_time','duration_s','motor_delay_us','camera_focus','turn_expected_s','turns_requested','views_per_turn','segmentation_mode','segmentation_threshold','segmentation_used','mask_smoothing','status','mode','volume_relative','volume_px3','volume_px3_estimated','volume_method','volume_estimate_views','volume_estimate_clipped','volume_cm3','finalization_ms','width','depth','height','units','gray_mean','gray_std','contrast','visual_roughness','frames','si_threshold','calibration_id','max_angular_gap_deg','angle_source','quality','processing_error','rotation_confirmed','capture_reason','frames_usable','frames_used_3d','frames_rejected_si','frames_at_roi_edge','frames_dropped_busy','frames_captured','frames_target','frames_capture_skipped','silhouette_area_mean_px2','silhouette_area_max_px2','frame_processing_warnings','recording_error','stop_error'];
 function column(index){let s='';for(index++;index>0;index=Math.floor((index-1)/26))s=String.fromCharCode(65+(index-1)%26)+s;return s;}
 function xlsx(rows){
   const data=[fields,...rows.map(row=>fields.map(k=>row[k]??''))],sheet='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" state="frozen"/></sheetView></sheetViews><sheetData>'+data.map((row,i)=>`<row r="${i+1}">`+row.map((value,j)=>{const ref=column(j)+(i+1);return typeof value==='number'&&Number.isFinite(value)?`<c r="${ref}"><v>${value}</v></c>`:`<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xml(value)}</t></is></c>`;}).join('')+'</row>').join('')+`</sheetData><autoFilter ref="A1:${column(fields.length-1)}${data.length}"/></worksheet>`;
@@ -767,7 +810,7 @@ function acquisitionStart(r){
   p.sampled++;updateProgress();
   const jpeg=toBlob(canvas,'image/jpeg').catch(e=>{p.errors.push('JPEG: '+e.message);return null;});
   const task=p.ready.then(()=>p.processor.request('frame',{rgba,w,h,roi:c.roi,time,segmentation},[rgba])).then(({segmentation,warning})=>{
-   const entry={time,mediaTime,areaPixels:segmentation.count,segmentationUsed:segmentation.used,accepted:!warning,w,h,jpeg:null,mask:segmentation.mask,gray:segmentation.gray,cut:segmentation.cut,texture:segmentation.texture,touches:segmentation.touches};
+   const entry={time,mediaTime,areaPixels:segmentation.count,areaPixelsRaw:segmentation.rawCount,maskSmoothing:segmentation.smoothing,segmentationUsed:segmentation.used,accepted:!warning,w,h,jpeg:null,mask:segmentation.mask,gray:segmentation.gray,cut:segmentation.cut,texture:segmentation.texture,touches:segmentation.touches};
    p.frames.push(entry);
    if(warning)p.rejected++;
    if(!p.closed&&currentPipeline===p&&mode==='si')paintCut(segmentation,w,h);
@@ -808,14 +851,18 @@ function showFinalSilhouette(item){
  const c=$('silhouetteCanvas'), message=$('silhouetteMessage');
  $('finalSilhouette').hidden=false;c.hidden=!f;
  if(!f){message.textContent='A captura não produziu uma silhueta SI utilizável.';return;}
- c.width=f.w;c.height=f.h;
- const ctx=c.getContext('2d'), image=ctx.createImageData(f.w,f.h);
+ const source=document.createElement('canvas');source.width=f.w;source.height=f.h;
+ const original=source.getContext('2d'),image=original.createImageData(f.w,f.h);
  for(let i=0;i<f.mask.length;i++){
   const k=i*4,v=f.mask[i]?0:255;
   image.data[k]=image.data[k+1]=image.data[k+2]=v;image.data[k+3]=255;
  }
- ctx.putImageData(image,0,0);
- message.textContent='Vista a '+fmt(f.time,2)+' s após o início do giro · '+({si:'SI',light:'fundo claro',dark:'fundo escuro'}[f.segmentationUsed]||'silhueta')+(f.touches?' · silhueta toca a borda da região':'.');
+ original.putImageData(image,0,0);
+ const scale=Math.min(3,1200/Math.max(f.w,f.h));
+ c.width=Math.round(f.w*scale);c.height=Math.round(f.h*scale);
+ const ctx=c.getContext('2d');ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+ ctx.drawImage(source,0,0,c.width,c.height);
+ message.textContent='Vista a '+fmt(f.time,2)+' s após o início do giro · '+({si:'SI',light:'fundo claro',dark:'fundo escuro'}[f.segmentationUsed]||'silhueta')+(f.maskSmoothing==='binomial_5x5'?' · contorno suavizado':'')+(f.touches?' · silhueta toca a borda da região':'.');
 }
 
 // Estimate in original-camera pixels, integrating unit-height sections from SI masks.
@@ -1000,6 +1047,7 @@ function rowOf(item){
  return {fid:item.fid||item.sample,id:item.id,started:item.started,finished:item.finished,...measurementFields(item.started,item.finished),duration_s:item.duration,motor_delay_us:item.delay??null,camera_focus:item.focus??null,turn_expected_s:item.context?.expectedSeconds??null,turns_requested:item.context?.turns??null,views_per_turn:item.context?.viewsPerTurn??null,
   segmentation_mode:item.context?.segmentation?.mode??null,segmentation_threshold:item.context?.segmentation?.threshold??null,
   segmentation_used:[...new Set((item.frameData||[]).map(frame=>frame.segmentationUsed).filter(Boolean))].join(', ')||null,
+  mask_smoothing:[...new Set((item.frameData||[]).map(frame=>frame.maskSmoothing).filter(Boolean))].join(', ')||null,
   status:item.analysisStatus||'parcial',mode:item.context?.config.kind||'relative',
   volume_relative:valid?m.volumeRelative:null,volume_px3:valid?(m.volumePx3??null):(estimate?.value??null),volume_px3_estimated:estimate?.value??null,
   volume_method:valid?'visual_hull':estimate?.method??null,volume_estimate_views:estimate?.views??null,volume_estimate_clipped:estimate?estimate.clipped?'Sim':'Não':null,volume_cm3:valid?m.volumeCm3:null,
@@ -1039,7 +1087,7 @@ $('exportModel').onclick=()=>{if(selectedModel?.valid&&!selectedModel.provisiona
 function rgbaPNG(rgba,w,h){const c=document.createElement('canvas');c.width=w;c.height=h;const ctx=c.getContext('2d'),image=ctx.createImageData(w,h);image.data.set(rgba);ctx.putImageData(image,0,0);return toBlob(c);}
 $('package').onclick=guard(async()=>{if(run||finishing)throw Error('Aguarde a análise terminar');if(!last)throw Error('Selecione uma análise');const item=last,entries=[];if(item.blob)entries.push(['video'+extension(item),await item.blob.arrayBuffer()]);for(const p of item.photos||[])entries.push(['fotos/'+p.name,await p.blob.arrayBuffer()]);
  for(let i=0;i<(item.frameData||[]).length;i++){const f=item.frameData[i],name=String(i+1).padStart(3,'0');if(f.jpeg)entries.push(['frames/'+name+'.jpg',await f.jpeg.arrayBuffer()]);entries.push(['recortes/'+name+'.png',await (await rgbaPNG(f.cut,f.w,f.h)).arrayBuffer()]);const mask=new Uint8ClampedArray(f.w*f.h*4),gray=new Uint8ClampedArray(mask.length);for(let k=0;k<f.mask.length;k++){mask.set([f.mask[k]?255:0,f.mask[k]?255:0,f.mask[k]?255:0,255],4*k);gray.set([f.gray[k],f.gray[k],f.gray[k],f.mask[k]?255:0],4*k);}entries.push(['mascaras/'+name+'.png',await (await rgbaPNG(mask,f.w,f.h)).arrayBuffer()],['cinza/'+name+'.png',await (await rgbaPNG(gray,f.w,f.h)).arrayBuffer()]);}
- const {blob,photos,frameData,model,...meta}=item;entries.push(['analise.json',JSON.stringify({...meta,result:model?{...model,vertices:undefined,faces:undefined,colors:undefined}:null,frames:(frameData||[]).map(f=>({time:f.time,mediaTime:f.mediaTime??null,accepted:f.accepted??null,angle:item.confirmed&&item.duration>0&&f.time<item.duration?f.time/item.duration*(item.context?.turns||1)*360:null,estimated:true,texture:f.texture,touchesROI:f.touches}))},null,2)],['analise.xlsx',await PVFiles.xlsx([rowOf(item)]).arrayBuffer()]);if(model?.valid)entries.push(['modelo.obj',objText(model)]);PVFiles.download(PVFiles.zip(entries),base(item)+'_analise.zip');});
+ const {blob,photos,frameData,model,...meta}=item;entries.push(['analise.json',JSON.stringify({...meta,result:model?{...model,vertices:undefined,faces:undefined,colors:undefined}:null,frames:(frameData||[]).map(f=>({time:f.time,mediaTime:f.mediaTime??null,accepted:f.accepted??null,angle:item.confirmed&&item.duration>0&&f.time<item.duration?f.time/item.duration*(item.context?.turns||1)*360:null,estimated:true,texture:f.texture,touchesROI:f.touches,rawMaskArea:f.areaPixelsRaw??null,maskArea:f.areaPixels??null,maskSmoothing:f.maskSmoothing??null}))},null,2)],['analise.xlsx',await PVFiles.xlsx([rowOf(item)]).arrayBuffer()]);if(model?.valid)entries.push(['modelo.obj',objText(model)]);PVFiles.download(PVFiles.zip(entries),base(item)+'_analise.zip');});
 $('cutout').onclick=guard(async()=>{if(run||finishing)throw Error('Aguarde a operação terminar');const f=smallFrame(1280),p=new Processor();try{const out=await p.request('segment',{rgba:f.rgba,w:f.w,h:f.h,roi,segmentation:scannerSegmentation()},[f.rgba]);PVFiles.download(await rgbaPNG(out.cut,f.w,f.h),'recorte_SI.png');}finally{p.close();}});
 $('qr').onclick=guard(async()=>{if(run||finishing)throw Error('Leia o FID antes de iniciar a análise');if(!cameraReady())throw Error('Abra a câmera');if(!('BarcodeDetector'in window))throw Error('Leitura QR pela câmera indisponível neste navegador. Use o leitor USB ou digite o FID.');if(qrBusy)return;qrBusy=true;try{const detector=new BarcodeDetector({formats:['qr_code']}),codes=await detector.detect($('video'));if(!codes.length)throw Error('QR não encontrado. Aproxime o código e tente novamente.');$('sample').value=codes[0].rawValue.trim();status('FID preenchido pelo QR.');}finally{qrBusy=false;}});
 $('sample').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('start').focus();}});
