@@ -1,4 +1,4 @@
-<!doctype html><html lang="pt-BR" data-theme="normal"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PhenoSpin Studio 3.14</title><meta name="color-scheme" content="light dark"><script>
+<!doctype html><html lang="pt-BR" data-theme="normal"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PhenoSpin Studio 4.0</title><meta name="color-scheme" content="light dark"><script>
 (() => {
   const key = 'phenospin-studio.theme';
   const root = document.documentElement;
@@ -71,6 +71,17 @@ input[type="checkbox"]{accent-color:var(--chart-coverage)}
 .top{background:var(--navy);color:#f0f5fa;border-bottom:2px solid var(--lime)}
 .top-inner{max-width:1500px;margin:auto;padding:15px 30px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
 .brand,.top-actions{display:flex;align-items:center;gap:12px}
+.gdm-brand{display:flex;align-items:center;min-width:105px;padding-right:15px;border-right:1px solid #ffffff42}
+.gdm-logo{display:block;width:88px;height:39px;object-fit:contain;object-position:left center;filter:brightness(0) invert(1)}
+.gdm-logo[hidden],.gdm-fallback[hidden]{display:none}
+.gdm-fallback{font-size:24px;font-weight:780;letter-spacing:.01em;color:#fff}
+.wheat-banner{height:116px;max-width:1440px;margin:0 auto 13px;display:grid;grid-template-columns:clamp(130px,27vw,350px) 1fr;gap:6px;padding:0 30px}
+.wheat-detail,.wheat-field{min-width:0;border-radius:5px;background-color:#123c52;background-size:cover}
+.wheat-detail{background-image:linear-gradient(90deg,#0b293913,#0b293931),url("https://images.unsplash.com/photo-1723530934765-063453910f35?auto=format&fit=crop&w=680&q=78");background-position:center 51%}
+.wheat-field{background-image:linear-gradient(90deg,#0b293936,#0b293910 45%,#0b29394d),url("https://images.unsplash.com/photo-1782648423817-0ec557c643f3?auto=format&fit=crop&w=1600&q=79");background-position:center 55%}
+.reference-volume{flex:0 1 226px;min-width:180px}
+.reference-volume input{width:100%}
+@media(max-width:720px){.wheat-banner{height:83px;grid-template-columns:27% 1fr;padding:0 12px}.reference-volume{flex:1 1 100%}.gdm-brand{min-width:75px;padding-right:10px}.gdm-logo{width:64px;height:32px}}
 .top-actions{flex-wrap:wrap}
 .mark{width:38px;height:38px;flex:none;display:grid;place-items:center;border-radius:10px;background:var(--lime);color:#102631;font-size:23px;line-height:1}
 h1{margin:0;font-size:24px;line-height:1.15;letter-spacing:-.6px}
@@ -174,7 +185,10 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin:20px 0}
 
 </style></head><body><header class="top">
 <div class="top-inner">
-  <div class="brand"><b class="mark" aria-hidden="true">P</b><div><h1>PhenoSpin <span>Studio 3.14</span></h1><small>PROJETO PÃO · AQUISIÇÃO E ANÁLISE</small></div></div>
+  <div class="brand"><div class="gdm-brand">
+  <img class="gdm-logo" src="https://www.gdmseeds.com/wp-content/uploads/2024/10/GDM-logo.svg" alt="GDM" width="104" height="46" onerror="this.hidden=true;this.nextElementSibling.hidden=false">
+  <span class="gdm-fallback" hidden>GDM</span>
+</div><div><h1>PhenoSpin <span>Studio 4.0</span></h1><small>PROJETO PÃO · AQUISIÇÃO E ANÁLISE</small></div></div>
   <div class="top-actions">
     <div class="theme-picker" id="themePicker" role="group" aria-label="Tema da interface">
       <button type="button" data-theme-option="normal" aria-pressed="true">Normal</button>
@@ -183,6 +197,10 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin:20px 0}
     <span id="phase" class="pill">Preparar análise</span>
   </div>
 </div>
+  <div class="wheat-banner" aria-hidden="true">
+    <div class="wheat-detail"></div>
+    <div class="wheat-field"></div>
+  </div>
 </header>
 <main>
 <div id="compatibility" class="help"></div><div id="status" role="status">Preparando câmera e mesa giratória…</div>
@@ -196,7 +214,9 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin:20px 0}
   </div>
   <p class="help">Auto identifica o fundo azul pela borda da área selecionada. Em Fundo azul, a máscara separa os tons quentes do pão dos azuis e dos reflexos brancos do fundo.</p>
 </section></section>
-<section class="analysisbar"><div class="fid"><label for="sample">FID da análise</label><div class="inline"><input id="sample" placeholder="Digite ou leia o QR Code" autocomplete="off"><button id="qr" title="Ler QR pela câmera">Ler QR</button></div></div><button id="start" class="primary" disabled>Iniciar análise</button><button id="stop" class="danger">■ Parar</button><div><b id="elapsed">Aguardando operação</b><small id="progressLabel">Uma volta contínua de 360°</small></div></section>
+<section class="analysisbar"><div class="fid"><label for="sample">FID da análise</label><div class="inline"><input id="sample" placeholder="Digite ou leia o QR Code" autocomplete="off"><button id="qr" title="Ler QR pela câmera">Ler QR</button></div></div>
+<div class="reference-volume"><label for="referenceVolume">Volume real da amostra (cm³)</label><input id="referenceVolume" inputmode="decimal" placeholder="Opcional · ex.: 264,5" autocomplete="off"></div>
+<button id="start" class="primary" disabled>Iniciar análise</button><button id="stop" class="danger">■ Parar</button><div><b id="elapsed">Aguardando operação</b><small id="progressLabel">Uma volta contínua de 360°</small></div></section>
 <div class="workspace"><section class="card"><div class="cardhead"><h2>Aquisição</h2><div class="tabs"><button id="viewOriginal" aria-pressed="true">Original</button><button id="viewSI" aria-pressed="false">Segmentação ao vivo</button></div></div><div class="cameraView" id="cameraView"><video id="video" autoplay muted playsinline></video><canvas id="siPreview"></canvas><canvas id="roiOverlay" aria-label="Arraste para delimitar a região de interesse"></canvas><span id="focusTarget" hidden aria-hidden="true"></span></div>
 <div class="preview-focus" aria-label="Foco da webcam">
  <div class="toolbar"><button type="button" id="focusCamera" disabled>Focar e travar</button><button type="button" id="focusPoint" aria-pressed="false" hidden disabled>Selecionar ponto de foco</button></div>
@@ -216,8 +236,8 @@ footer{text-align:center;color:var(--muted);font-size:12px;margin:20px 0}
 <section class="card" aria-labelledby="historyTitle">
 <div class="cardhead"><h2 id="historyTitle">Planilha de medições</h2><div class="toolbar"><button type="button" id="excel">Baixar Excel</button><button type="button" id="csv">Baixar CSV</button></div></div>
 <p class="help">Uma linha por medição. FIDs repetidos mantêm registros separados. Horários de Brasília.</p>
-<div class="tablewrap"><table><thead><tr><th scope="col">FID</th><th scope="col">Início da medição</th><th scope="col">Fim da medição</th><th scope="col">Status</th><th scope="col">Volume</th><th scope="col">Abrir</th></tr></thead><tbody id="historyRows"></tbody></table></div></section>
-<details class="card"><summary>Diagnóstico</summary><pre id="log"></pre><button id="downloadLog">Baixar diagnóstico</button></details><footer>PhenoSpin Studio 3.14 · Processamento local · SI &gt; 0,00</footer>
+<div class="tablewrap"><table><thead><tr><th scope="col">FID</th><th scope="col">Volume real (cm³)</th><th scope="col">Início da medição</th><th scope="col">Fim da medição</th><th scope="col">Status</th><th scope="col">Volume estimado</th><th scope="col">Abrir</th></tr></thead><tbody id="historyRows"></tbody></table></div></section>
+<details class="card"><summary>Diagnóstico</summary><pre id="log"></pre><button id="downloadLog">Baixar diagnóstico</button></details><footer>PhenoSpin Studio 4.0 · Processamento local · SI &gt; 0,00</footer>
 <script id="workerSource" type="text/plain">'use strict';
 const HullCore=(()=>{
 function smoothSilhouette(raw,w,x0,y0,x1,y1,count){
@@ -443,7 +463,7 @@ function zip(entries){
   const size=directory.reduce((s,b)=>s+b.length,0),end=new Uint8Array(22),e=new DataView(end.buffer);e.setUint32(0,0x06054b50,true);e.setUint16(8,entries.length,true);e.setUint16(10,entries.length,true);e.setUint32(12,size,true);e.setUint32(16,offset,true);
   return new Blob([...parts,...directory,end],{type:'application/zip'});
 }
-const fields=['fid','id','started','finished','start_date','start_time','end_date','end_time','duration_s','motor_delay_us','camera_focus','turn_expected_s','turns_requested','views_per_turn','segmentation_mode','segmentation_threshold','segmentation_used','mask_smoothing','status','mode','volume_relative','volume_px3','volume_px3_estimated','volume_method','volume_estimate_views','volume_estimate_clipped','volume_cm3','finalization_ms','width','depth','height','units','gray_mean','gray_std','contrast','visual_roughness','frames','si_threshold','calibration_id','max_angular_gap_deg','angle_source','quality','processing_error','rotation_confirmed','capture_reason','frames_usable','frames_used_3d','frames_rejected_si','frames_at_roi_edge','frames_dropped_busy','frames_captured','frames_target','frames_capture_skipped','silhouette_area_mean_px2','silhouette_area_max_px2','frame_processing_warnings','recording_error','stop_error'];
+const fields=['fid','reference_volume_cm3','id','started','finished','start_date','start_time','end_date','end_time','duration_s','motor_delay_us','camera_focus','turn_expected_s','turns_requested','views_per_turn','segmentation_mode','segmentation_threshold','segmentation_used','mask_smoothing','status','mode','volume_relative','volume_px3','volume_px3_estimated','volume_method','volume_estimate_views','volume_estimate_clipped','volume_cm3','finalization_ms','width','depth','height','units','gray_mean','gray_std','contrast','visual_roughness','frames','si_threshold','calibration_id','max_angular_gap_deg','angle_source','quality','processing_error','rotation_confirmed','capture_reason','frames_usable','frames_used_3d','frames_rejected_si','frames_at_roi_edge','frames_dropped_busy','frames_captured','frames_target','frames_capture_skipped','silhouette_area_mean_px2','silhouette_area_max_px2','frame_processing_warnings','recording_error','stop_error'];
 function column(index){let s='';for(index++;index>0;index=Math.floor((index-1)/26))s=String.fromCharCode(65+(index-1)%26)+s;return s;}
 function xlsx(rows){
   const data=[fields,...rows.map(row=>fields.map(k=>row[k]??''))],sheet='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" state="frozen"/></sheetView></sheetViews><sheetData>'+data.map((row,i)=>`<row r="${i+1}">`+row.map((value,j)=>{const ref=column(j)+(i+1);return typeof value==='number'&&Number.isFinite(value)?`<c r="${ref}"><v>${value}</v></c>`:`<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xml(value)}</t></is></c>`;}).join('')+'</row>').join('')+`</sheetData><autoFilter ref="A1:${column(fields.length-1)}${data.length}"/></worksheet>`;
@@ -473,7 +493,7 @@ let followTask=null,followTrack=null,followRejected=null,followPosition=null,fol
 function log(message){events.push({time:new Date().toISOString(),message});$('log').textContent=events.slice(-150).map(x=>x.time.slice(11,19)+'  '+x.message).join('\n');$('log').scrollTop=$('log').scrollHeight;}
 function status(message){$('status').textContent=message;log(message);}
 function cameraReady(){return stream?.getVideoTracks().some(t=>t.readyState==='live')&&$('video').readyState>=2;}
-function controls(){const busy=!!run||!!finishing;$('start').disabled=busy||connecting||cameraOpening||focusBusy||!!followTask||!connected||!cameraReady()||stopRequired||!!pendingStop;for(const id of ['connect','disconnect'])$(id).disabled=busy||connecting;for(const id of ['camera','openCamera'])$(id).disabled=busy||cameraOpening||focusBusy;for(const id of ['rotationSpeed','delay','timeout','sample'])$(id).disabled=busy||focusBusy;updateFocusPanel(!cameraReady()||busy||cameraOpening||focusBusy);$('snapshot').disabled=!cameraReady()||busy||focusBusy;$('download').disabled=!last?.blob;$('package').disabled=!last?.blob;}
+function controls(){const busy=!!run||!!finishing;$('start').disabled=busy||connecting||cameraOpening||focusBusy||!!followTask||!connected||!cameraReady()||stopRequired||!!pendingStop;for(const id of ['connect','disconnect'])$(id).disabled=busy||connecting;for(const id of ['camera','openCamera'])$(id).disabled=busy||cameraOpening||focusBusy;for(const id of ['rotationSpeed','delay','timeout','sample','referenceVolume'])$(id).disabled=busy||focusBusy;updateFocusPanel(!cameraReady()||busy||cameraOpening||focusBusy);$('snapshot').disabled=!cameraReady()||busy||focusBusy;$('download').disabled=!last?.blob;$('package').disabled=!last?.blob;}
 function guard(fn){return async()=>{try{await fn();}catch(e){status(e.message);}finally{controls();}};}
 function bounded(promise,ms,message){return new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error(message)),ms);Promise.resolve(promise).then(v=>{clearTimeout(timer);resolve(v);},e=>{clearTimeout(timer);reject(e);});});}
 function rememberedDevice(key){
@@ -875,8 +895,27 @@ $('focusCamera').onclick=guard(async()=>{
  resetFocusTarget();await prepareFocus({force:true});showCalibration();
 });
 
+function parseReferenceVolume(raw){
+ const value=raw.trim();
+ if(!value)return null;
+ if(!/^(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(value))throw Error('Informe o volume real em cm³, por exemplo 264,5.');
+ const number=Number(value.replace(',','.'));
+ if(!Number.isFinite(number)||number<=0)throw Error('O volume real da amostra deve ser maior que zero.');
+ return number;
+}
+let referenceFid='';
+$('referenceVolume').addEventListener('input',()=>{referenceFid=$('sample').value.trim();});
+function syncReferenceFid(){
+ if(referenceFid&&referenceFid!==$('sample').value.trim()){
+  $('referenceVolume').value='';referenceFid='';
+ }
+}
+$('sample').addEventListener('input',syncReferenceFid);
 async function start(){
- if(run||finishing||cameraOpening||connecting||focusBusy||followTask)return;if(!$('sample').value.trim())throw Error('Informe o FID antes de iniciar.');if(!cameraReady()||!connected)throw Error('Abra a câmera e conecte a mesa.');if(stopRequired||pendingStop)throw Error('Confirme a parada da mesa antes de iniciar uma nova rotação.');
+ if(run||finishing||cameraOpening||connecting||focusBusy||followTask)return;const fid=$('sample').value.trim();if(!fid)throw Error('Informe o FID antes de iniciar.');if(!cameraReady()||!connected)throw Error('Abra a câmera e conecte a mesa.');if(stopRequired||pendingStop)throw Error('Confirme a parada da mesa antes de iniciar uma nova rotação.');
+ syncReferenceFid();
+ const referenceVolumeCm3=parseReferenceVolume($('referenceVolume').value);
+ if(referenceVolumeCm3!==null)referenceFid=fid;
  const planned=acquisitionConfig();
  const delay=Number($('delay').value),limit=Number($('timeout').value);if(!Number.isInteger(delay)||delay<900||delay>5000||!Number.isFinite(limit)||limit<10||limit>900)throw Error('Confira o intervalo por passo (900 a 5.000 µs) e o limite de espera.');
  if(planned.seconds*planned.turns>=limit)throw Error('Aumente o limite sem confirmação para acomodar o tempo previsto das voltas.');
@@ -885,7 +924,7 @@ async function start(){
  if(run||finishing||!cameraReady()||!connected||stopRequired||pendingStop)throw Error('Confira a câmera e a mesa após o ajuste de foco.');
  const capture=acquisitionConfig();
  if(capture.seconds*capture.turns>=limit)throw Error('Aumente o limite sem confirmação para acomodar as voltas.');
- const r=run={id:crypto.randomUUID(),focus,sample:$('sample').value.trim()||'pao',started:new Date().toISOString(),delay,limit,capture,parts:[],photos:[],confirmed:false,commandIssued:false,mime,eventsStart:events.length};controls();
+ const r=run={id:crypto.randomUUID(),focus,sample:fid,referenceVolumeCm3,started:new Date().toISOString(),delay,limit,capture,parts:[],photos:[],confirmed:false,commandIssued:false,mime,eventsStart:events.length};controls();
  try{
   r.recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:4000000});r.recorder.ondataavailable=e=>{if(e.data.size)r.parts.push(e.data);};r.recorder.onerror=e=>{r.recordingError=e.error?.message||'Falha na gravação';log('Erro da gravação: '+r.recordingError);if(run===r)void finish('Falha na gravação',true);};
   r.stopped=new Promise(resolve=>r.recorder.addEventListener('stop',()=>{resolve();if(run===r&&!finishing){r.recordingError=r.recordingError||'A câmera encerrou a gravação durante a volta.';void finish(r.recordingError,true);}},{once:true}));const began=new Promise(resolve=>r.recorder.addEventListener('start',()=>{r.started=new Date().toISOString();resolve();},{once:true}));r.recorder.start(500);r.recorderStarted=true;await bounded(began,5000,'A câmera não iniciou a gravação.');if(run!==r||finishing)return;
@@ -914,7 +953,7 @@ function finish(reason,stopMotor){
  try{if(r.recorder&&r.recorder.state!=='inactive')r.recorder.stop();}catch(e){r.recordingError=e.message;log(e.message);}if(r.recorderStarted){try{await bounded(r.stopped,5000,'O navegador não finalizou a gravação.');}catch(e){r.recordingError=e.message;log(e.message);}}
  const finalPhoto=bounded(photo(),3000,'Foto final indisponível').then(b=>r.photos.push({name:'fim.jpg',blob:b}),e=>log(e.message));await Promise.all([stop,r.firstPhoto,finalPhoto]);
  if(r.confirmed&&r.clock!==undefined)recordRotationTiming(r.delay,(r.endClock-r.clock)/(1000*r.capture.turns));
- const mime=r.recorder?.mimeType||r.mime,blob=new Blob(r.parts,{type:mime});last={id:r.id,sample:r.sample,started:r.started,finished:r.captureEndedAt,reason,confirmed:r.confirmed,focus:r.focus,delay:r.delay,duration:(r.endClock-(r.clock??r.endClock))/1000,mime,stopError,photos:r.photos,blob:blob.size?blob:null,recordingError:r.recordingError||null,events:events.slice(r.eventsStart)};
+ const mime=r.recorder?.mimeType||r.mime,blob=new Blob(r.parts,{type:mime});last={id:r.id,sample:r.sample,referenceVolumeCm3:r.referenceVolumeCm3,started:r.started,finished:r.captureEndedAt,reason,confirmed:r.confirmed,focus:r.focus,delay:r.delay,duration:(r.endClock-(r.clock??r.endClock))/1000,mime,stopError,photos:r.photos,blob:blob.size?blob:null,recordingError:r.recordingError||null,events:events.slice(r.eventsStart)};
  try{await enrichAnalysis(r,last);}catch(e){last.analysisStatus='falha';last.processingError=e.message;log('Análise: '+e.message);}let stored=false;
   try{await bounded(saveLast(last),15000,'Salvamento local sem confirmação');stored=true;log('Captura salva no navegador.');}catch(e){log('Não foi possível confirmar o salvamento: '+e.message+' Baixe os arquivos nesta sessão.');}
  $('result').textContent=(r.confirmed?'Volta confirmada. ':'Captura interrompida ou sem confirmação de volta. ')+r.photos.length+' fotos · '+(blob.size/1048576).toFixed(1)+' MB de vídeo. '+reason;
@@ -1342,7 +1381,7 @@ function historyRows(){
 function rowOf(item){
  const m=item.model,valid=item.analysisStatus==='concluida'&&m?.valid;
  const estimate=valid?null:item.pixelEstimate??estimatePixelVolume(item);
- return {fid:item.fid||item.sample,id:item.id,started:item.started,finished:item.finished,...measurementFields(item.started,item.finished),duration_s:item.duration,motor_delay_us:item.delay??null,camera_focus:item.focus??null,turn_expected_s:item.context?.expectedSeconds??null,turns_requested:item.context?.turns??null,views_per_turn:item.context?.viewsPerTurn??null,
+ return {fid:item.fid||item.sample,reference_volume_cm3:finite(item.referenceVolumeCm3)?item.referenceVolumeCm3:null,id:item.id,started:item.started,finished:item.finished,...measurementFields(item.started,item.finished),duration_s:item.duration,motor_delay_us:item.delay??null,camera_focus:item.focus??null,turn_expected_s:item.context?.expectedSeconds??null,turns_requested:item.context?.turns??null,views_per_turn:item.context?.viewsPerTurn??null,
   segmentation_mode:item.context?.segmentation?.mode??null,segmentation_threshold:item.context?.segmentation?.threshold??null,
   segmentation_used:[...new Set((item.frameData||[]).map(frame=>frame.segmentationUsed).filter(Boolean))].join(', ')||null,
   mask_smoothing:[...new Set((item.frameData||[]).map(frame=>frame.maskSmoothing).filter(Boolean))].join(', ')||null,
@@ -1362,7 +1401,7 @@ async function database(){return new Promise((resolve,reject)=>{const q=indexedD
 async function saveLast(item){const db=await database();try{await new Promise((resolve,reject)=>{const t=db.transaction(['analyses','records'],'readwrite');t.objectStore('analyses').put(item);t.objectStore('records').put(rowOf(item));t.oncomplete=resolve;t.onerror=()=>reject(t.error);t.onabort=()=>reject(t.error);});records=records.filter(r=>r.id!==item.id);records.unshift(rowOf(item));renderHistory();}finally{db.close();}}
 async function getAnalysis(id){const db=await database();try{return await new Promise((resolve,reject)=>{const q=db.transaction('analyses').objectStore('analyses').get(id);q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});}finally{db.close();}}
 async function restore(){try{const db=await database();records=await new Promise((resolve,reject)=>{const q=db.transaction('records').objectStore('records').getAll();q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});db.close();records.sort((a,b)=>b.started.localeCompare(a.started));renderHistory();}catch(e){log('Histórico: '+e.message);}}
-function renderHistory(){$('historyRows').replaceChildren();for(const r of historyRows()){const tr=document.createElement('tr');const t=measurementFields(r.started,r.finished);for(const v of [r.fid,formatMeasurement(t.start_date,t.start_time),formatMeasurement(t.end_date,t.end_time),r.status,finite(r.volume_cm3)?fmt(r.volume_cm3)+' cm³':finite(r.volume_px3)?fmt(r.volume_px3,0)+(r.volume_px3_estimated?' px³ (estimado)':' px³'):finite(r.volume_relative)?fmt(r.volume_relative)+' u.rel.³':'—']){const td=document.createElement('td');td.textContent=v;tr.append(td);}const td=document.createElement('td'),b=document.createElement('button');b.textContent='Abrir';b.onclick=guard(async()=>{if(run||finishing)throw Error('Aguarde o fim da análise');const selected=last?.id===r.id?last:await getAnalysis(r.id);if(!selected)throw Error('A captura completa não está disponível neste navegador.');last=selected;resetAnalysisDisplay();showFinalSilhouette(last);if(finite(last.finalizationMs))$('finalizationTime').textContent='Processamento final: '+fmt(last.finalizationMs/1000,1)+' s.';if(last.model)showModel(last.model);else{selectedModel=null;renderModel();}$('modelBadge').textContent=last.model?.valid?'FINAL':'NÃO VALIDADO';$('modelMessage').textContent=last.processingError||'Modelo recuperado do histórico.';if(!last.model?.valid)showPixelEstimate(last.pixelEstimate??estimatePixelVolume(last));$('result').textContent=r.fid+' · '+r.status+' · '+r.id;controls();});td.append(b);tr.append(td);$('historyRows').append(tr);}}
+function renderHistory(){$('historyRows').replaceChildren();for(const r of historyRows()){const tr=document.createElement('tr');const t=measurementFields(r.started,r.finished);for(const v of [r.fid,finite(r.reference_volume_cm3)?fmt(r.reference_volume_cm3,4)+' cm³':'—',formatMeasurement(t.start_date,t.start_time),formatMeasurement(t.end_date,t.end_time),r.status,finite(r.volume_cm3)?fmt(r.volume_cm3)+' cm³':finite(r.volume_px3)?fmt(r.volume_px3,0)+(r.volume_px3_estimated?' px³ (estimado)':' px³'):finite(r.volume_relative)?fmt(r.volume_relative)+' u.rel.³':'—']){const td=document.createElement('td');td.textContent=v;tr.append(td);}const td=document.createElement('td'),b=document.createElement('button');b.textContent='Abrir';b.onclick=guard(async()=>{if(run||finishing)throw Error('Aguarde o fim da análise');const selected=last?.id===r.id?last:await getAnalysis(r.id);if(!selected)throw Error('A captura completa não está disponível neste navegador.');last=selected;resetAnalysisDisplay();showFinalSilhouette(last);if(finite(last.finalizationMs))$('finalizationTime').textContent='Processamento final: '+fmt(last.finalizationMs/1000,1)+' s.';if(last.model)showModel(last.model);else{selectedModel=null;renderModel();}$('modelBadge').textContent=last.model?.valid?'FINAL':'NÃO VALIDADO';$('modelMessage').textContent=last.processingError||'Modelo recuperado do histórico.';if(!last.model?.valid)showPixelEstimate(last.pixelEstimate??estimatePixelVolume(last));$('result').textContent=r.fid+' · '+r.status+' · '+r.id;controls();});td.append(b);tr.append(td);$('historyRows').append(tr);}}
 function exportRows(){const rows=historyRows().map(row=>({...row,...measurementFields(row.started,row.finished)}));if(!rows.length)throw Error('Nenhuma captura finalizada neste navegador. O Excel fica disponível após uma análise, inclusive parcial.');return rows;}
 async function exportHistoryRows(){
  const rows=exportRows(),deadline=performance.now()+6000;
@@ -1395,7 +1434,7 @@ $('package').onclick=guard(async()=>{if(run||finishing)throw Error('Aguarde a an
  for(let i=0;i<(item.frameData||[]).length;i++){const f=item.frameData[i],name=String(i+1).padStart(3,'0');if(f.jpeg)entries.push(['frames/'+name+'.jpg',await f.jpeg.arrayBuffer()]);entries.push(['recortes/'+name+'.png',await (await rgbaPNG(f.cut,f.w,f.h)).arrayBuffer()]);const mask=new Uint8ClampedArray(f.w*f.h*4),gray=new Uint8ClampedArray(mask.length);for(let k=0;k<f.mask.length;k++){mask.set([f.mask[k]?255:0,f.mask[k]?255:0,f.mask[k]?255:0,255],4*k);gray.set([f.gray[k],f.gray[k],f.gray[k],f.mask[k]?255:0],4*k);}entries.push(['mascaras/'+name+'.png',await (await rgbaPNG(mask,f.w,f.h)).arrayBuffer()],['cinza/'+name+'.png',await (await rgbaPNG(gray,f.w,f.h)).arrayBuffer()]);}
  const {blob,photos,frameData,model,...meta}=item;entries.push(['analise.json',JSON.stringify({...meta,result:model?{...model,vertices:undefined,faces:undefined,colors:undefined,normals:undefined}:null,frames:(frameData||[]).map(f=>({time:f.time,mediaTime:f.mediaTime??null,accepted:f.accepted??null,angle:item.confirmed&&item.duration>0&&f.time<item.duration?f.time/item.duration*(item.context?.turns||1)*360:null,estimated:true,texture:f.texture,touchesROI:f.touches,rawMaskArea:f.areaPixelsRaw??null,maskArea:f.areaPixels??null,maskSmoothing:f.maskSmoothing??null}))},null,2)],['analise.xlsx',await PVFiles.xlsx([rowOf(item)]).arrayBuffer()]);if(model?.valid)entries.push(['modelo.obj',objText(model)]);PVFiles.download(PVFiles.zip(entries),base(item)+'_analise.zip');});
 $('cutout').onclick=guard(async()=>{if(run||finishing)throw Error('Aguarde a operação terminar');const f=smallFrame(1280),p=new Processor();try{const out=await p.request('segment',{rgba:f.rgba,w:f.w,h:f.h,roi,segmentation:scannerSegmentation()},[f.rgba]);PVFiles.download(await rgbaPNG(out.cut,f.w,f.h),'recorte_SI.png');}finally{p.close();}});
-$('qr').onclick=guard(async()=>{if(run||finishing)throw Error('Leia o FID antes de iniciar a análise');if(!cameraReady())throw Error('Abra a câmera');if(!('BarcodeDetector'in window))throw Error('Leitura QR pela câmera indisponível neste navegador. Use o leitor USB ou digite o FID.');if(qrBusy)return;qrBusy=true;try{const detector=new BarcodeDetector({formats:['qr_code']}),codes=await detector.detect($('video'));if(!codes.length)throw Error('QR não encontrado. Aproxime o código e tente novamente.');$('sample').value=codes[0].rawValue.trim();status('FID preenchido pelo QR.');}finally{qrBusy=false;}});
+$('qr').onclick=guard(async()=>{if(run||finishing)throw Error('Leia o FID antes de iniciar a análise');if(!cameraReady())throw Error('Abra a câmera');if(!('BarcodeDetector'in window))throw Error('Leitura QR pela câmera indisponível neste navegador. Use o leitor USB ou digite o FID.');if(qrBusy)return;qrBusy=true;try{const detector=new BarcodeDetector({formats:['qr_code']}),codes=await detector.detect($('video'));if(!codes.length)throw Error('QR não encontrado. Aproxime o código e tente novamente.');$('sample').value=codes[0].rawValue.trim();syncReferenceFid();status('FID preenchido pelo QR.');}finally{qrBusy=false;}});
 $('sample').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('start').focus();}});
 $('markScale').onclick=()=>{resetFocusTarget();if(run||finishing)return;pointerMode='scale';scalePoints=[];setView('original');$('scalePixels').textContent='Clique nos dois extremos da referência na imagem.';};
 $('saveScale').onclick=guard(async()=>{if(run||finishing)throw Error('Aguarde a captura terminar');if(!cameraReady()||scalePoints.length!==2)throw Error('Marque dois pontos na imagem da câmera');const s=currentSignature(),d=Math.hypot((scalePoints[0][0]-scalePoints[1][0])*s.width,(scalePoints[0][1]-scalePoints[1][1])*s.height),cm=Number($('referenceCm').value);if(d<10||!finite(cm)||cm<=0)throw Error('Referência inválida');cal={id:crypto.randomUUID(),created:new Date().toISOString(),signature:s,parameters:{kind:'scale',cmPerUnit:cm/d*(roi[2]-roi[0])*s.width/2},reference:{cm,pixels:d,points:scalePoints}};$('calConfirmed').checked=true;localStorage.setItem('phenospin3cal',JSON.stringify(cal));pointerMode='roi';showCalibration();});
@@ -1409,6 +1448,6 @@ $('compatibility').textContent=[!isSecureContext?'Abra em HTTPS ou localhost se 
 restore();renderModel();drawROI();controls();
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',startHardware,{once:true});else startHardware();
 
-function updateAnalysisSummary(item){const d=captureDiagnostics(item);$('result').textContent='FID '+(item.fid||item.sample)+' · '+(item.analysisStatus||'parcial')+' · '+(item.frameData?.length||0)+' quadros · '+(item.pixelEstimate?'Volume aproximado '+fmt(item.pixelEstimate.value,0)+' px³ · ':'')+d.frames_usable+' silhuetas utilizáveis · '+d.frames_at_roi_edge+' na borda · '+(item.processingError||(item.analysisStatus==='concluida'?'Captura e reconstrução concluídas.':item.reason||'Captura parcial.'));}
+function updateAnalysisSummary(item){const d=captureDiagnostics(item);$('result').textContent='FID '+(item.fid||item.sample)+(finite(item.referenceVolumeCm3)?' · Volume real '+fmt(item.referenceVolumeCm3,4)+' cm³':'')+' · '+(item.analysisStatus||'parcial')+' · '+(item.frameData?.length||0)+' quadros · '+(item.pixelEstimate?'Volume aproximado '+fmt(item.pixelEstimate.value,0)+' px³ · ':'')+d.frames_usable+' silhuetas utilizáveis · '+d.frames_at_roi_edge+' na borda · '+(item.processingError||(item.analysisStatus==='concluida'?'Captura e reconstrução concluídas.':item.reason||'Captura parcial.'));}
 
 </script></main></body></html>
