@@ -38,10 +38,11 @@ export function carryPlotRecords(next: LayoutPlot[], previous: LayoutPlot[], his
 export function retainedAllocations(allocations: TrialAllocation[], plots: LayoutPlot[]) {
   const members = new Map<string, LayoutPlot[]>();
   for (const plot of plots) {
-    if (!plot.allocationId || plot.allocationId === categoryAllocationId) continue;
-    const group = members.get(plot.allocationId) ?? [];
+    const id = plot.allocationId ?? plot.trialId;
+    if (id === categoryAllocationId) continue;
+    const group = members.get(id) ?? [];
     group.push(plot);
-    members.set(plot.allocationId, group);
+    members.set(id, group);
   }
   return allocations.flatMap((allocation) => {
     const group = members.get(allocation.id);

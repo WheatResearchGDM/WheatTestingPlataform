@@ -22,9 +22,14 @@ export function buildFieldPlanning(payload: LayoutFinalization, current: Harvest
   const trialIssues = trialIssuesFor(payload.trialHistory);
   const impactKinds = new Set(['Linha entupida', 'Falha de semeadura', 'Passada de pulverizador', 'Fitotoxidez', 'Parcela perdida']);
   const harvestOffset = phaseDay(payload.phenologyProfile, 'Maturidade') ?? phaseDay(payload.phenologyProfile, 'Colheita') ?? 120;
+  const allocatedId = (id: string) => id + '-' + payload.location.id + '-' + payload.mapId;
+  const reservedIds = new Set(payload.allocations.map((allocation) => allocatedId(allocation.id)));
+  const claimedIds = new Set<string>();
   const newTrials: Trial[] = payload.allocations.map((allocation) => {
-    const id = `${allocation.id}-${payload.location.id}-${payload.mapId}`;
-    const previous = previousTrials.find((trial) => trial.id === id) ?? previousTrials.find((trial) => trial.name === allocation.name);
+    const id = allocatedId(allocation.id);
+    const previous = previousTrials.find((trial) => trial.id === id) ??
+      previousTrials.find((trial) => trial.name === allocation.name && !reservedIds.has(trial.id) && !claimedIds.has(trial.id));
+    if (previous) claimedIds.add(previous.id);
     const parcels = parcelsByAllocation.get(allocation.id) ?? [];
     const activeIssue = (plot: typeof parcels[number]) => plotIssueFor(payload.plotIssues, plot, trialIssues.get(allocation.id));
     const affectedPlots = parcels.filter((plot) => impactKinds.has(activeIssue(plot)?.kind ?? '')).map((plot) => plot.plotId);
@@ -45,7 +50,7 @@ export function buildFieldPlanning(payload: LayoutFinalization, current: Harvest
     // Keep activities attached to a protected trial; a map edit must not migrate their history.
     if (previous && protectedIds.has(previous.trialId)) return { ...previous, areaCategory: payload.areaType };
     // A map edit never reopens completed operations or changes their dates.
-    if (previous?.status === 'Concluído') return { ...previous, trialId: preservedIds.has(previous.trialId) ? previous.trialId : newTrials[0].id, areaCategory: payload.areaType };
+    if (previous && (previous.status === 'Concluído' || payload.preservePlanDates)) return { ...previous, trialId: preservedIds.has(previous.trialId) ? previous.trialId : newTrials[0].id, areaCategory: payload.areaType };
     return { ...previous, id, trialId: previous && preservedIds.has(previous.trialId) ? previous.trialId : newTrials[0].id, locationId: payload.location.id, areaCategory: payload.areaType, activityTemplateId: template.id, activity: template.name, category: template.stage, start: date, end: date, owner: previous?.owner ?? 'Wheat Team', priority: previous?.priority ?? 'Normal', status: previous?.status ?? 'Não iniciado', notes: previous?.notes ?? `Atividade de ${payload.areaType}`, originalStart: previous?.originalStart ?? date, originalEnd: previous?.originalEnd ?? date, version: previous ? previous.version + Number(previous.start !== date) : 1 };
   });
   const newPlanIds = new Set(newPlans.map((plan) => plan.id));

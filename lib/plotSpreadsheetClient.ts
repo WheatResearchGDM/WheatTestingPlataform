@@ -1,6 +1,6 @@
 import type { PlotJoinTarget } from './plotDataLink';
 
-export type PlotSpreadsheetResult = { records: Record<string, Record<string, string>>; totalRows: number; matchedRows: number; unmatchedRows: number; ambiguousRows: number; duplicateRows: number; fileName: string; sheetName: string };
+export type PlotSpreadsheetResult = { records: Record<string, Record<string, string>>; trialsByCell: Record<string, string>; totalRows: number; matchedRows: number; unmatchedRows: number; ambiguousRows: number; duplicateRows: number; fileName: string; sheetName: string };
 type WorkerReply = ({ type: 'progress'; processed: number; total: number } & Partial<PlotSpreadsheetResult>) | ({ type: 'complete' } & PlotSpreadsheetResult) | { type: 'error'; message: string };
 
 /** Parse an Excel control sheet in a dedicated worker so large workbooks do not block the map UI. */

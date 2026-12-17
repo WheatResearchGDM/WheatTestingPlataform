@@ -69,6 +69,15 @@
 .layout-file-step [role=alert] { color:#a02e26; }
 .layout-extras { display:block; }
 .layout-extras>summary { cursor:pointer; font-size:12px; font-weight:650; padding:4px 0; }
+.light-map-panel { position:relative; }
+.plot-data-preview { position:absolute; z-index:900; inset:12px 12px auto auto; width:min(340px, calc(100% - 70px)); max-height:min(58%, 345px); overflow:auto; padding:12px; border:1px solid var(--ui-border); border-radius:12px; background:var(--ui-surface); color:var(--ui-text); box-shadow:0 8px 24px #152e2450; }
+.light-map-panel>.plot-data-preview { top:62px; }
+.plot-data-preview-head { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }
+.plot-data-preview-head>div { display:grid; gap:2px; min-width:0; overflow-wrap:anywhere; }
+.plot-data-preview-head button { border:1px solid var(--ui-border); border-radius:7px; min-width:30px; min-height:30px; background:var(--ui-surface); color:var(--ui-text); font-size:18px; cursor:pointer; }
+.plot-data-preview small { font-size:12px; color:var(--ui-muted); }
+.plot-data-preview-file { display:block; margin:8px 0 2px; overflow-wrap:anywhere; }
+.plot-data-preview>.plot-data-table { margin:6px 0 0; }
 .layout-extras[open]>summary { margin-bottom:14px; }
 .layout-extras>.layout-control,.layout-extras>.layout-upload,.layout-extras>.list-layout-beta,.layout-extras>button { margin-bottom:12px; }
 .layout-extras>.layout-upload { display:grid; }

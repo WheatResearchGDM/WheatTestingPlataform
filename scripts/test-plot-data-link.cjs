@@ -8,6 +8,7 @@ assert.equal(normalizeSpreadsheetHeader('Plot ID'), 'plotid');
 assert.equal(normalizeSpreadsheetHeader('Genealogía'), 'genealogia');
 console.log('PlotID matching normalization passed.');
 
+
 const { plotLookup } = load('lib/plotDataLink.ts');
 const { carryPlotRecords } = load('lib/layoutRevision.ts');
 const { occurrenceRows } = load('lib/mapOccurrences.ts');
@@ -45,17 +46,36 @@ console.log('Scoped reports, regional calendars, and map revisions passed.');
 
 async function roundTripExcel() {
   const { Workbook } = require('exceljs');
+  const { applySpreadsheetData, plotSpreadsheetInfo } = require('./load-typescript.cjs')({ crypto: require('node:crypto') })('lib/plotSpreadsheetApply.ts');
   const source = new Workbook();
   source.addWorksheet('Controle').addRows([['PlotID', 'Ensaio', 'Genótipo'], ['001', 'B', 'GEN B'], ['001', '', 'Ambíguo']]);
   let reply;
   const worker = { postMessage(message) { reply = message; } };
-  require('./load-typescript.cjs')({ globalThis: worker, setTimeout })('workers/plotSpreadsheet.worker.ts');
+  require('./load-typescript.cjs')({ globalThis: worker, TextDecoder, setTimeout })('workers/plotSpreadsheet.worker.ts');
   await worker.onmessage({ data: { buffer: await source.xlsx.writeBuffer(), fileName: 'controle.xlsx',
     targets: fieldPlots.map((plot) => ({ ...plot, key: 'cell:' + plot.row + ':' + plot.col, trialAliases: [plot.trialId] })) } });
   assert.equal(reply.type, 'complete');
   assert.equal(reply.ambiguousRows, 1);
   assert.equal(reply.records['cell:2:1']['Genótipo'], 'GEN B');
   assert.equal(reply.records['cell:1:1'], undefined);
+
+  const csv = '\uFEFFPlotID;Ensaio;ROW;COL;Genótipo;Nota\r\n001;EYT Sul;1;1;G01;"parcela; registrada\r\nem campo"\r\n001;VCU PR;2;1;G03;Outra\r\n002;EYT Sul;;;G02;Regular';
+  await worker.onmessage({ data: { buffer: new TextEncoder().encode(csv).buffer, fileName: 'controle.csv',
+    targets: fieldPlots.map((plot) => ({ ...plot, key: 'cell:' + plot.row + ':' + plot.col, trialAliases: [plot.trialId] })) } });
+  assert.equal(reply.type, 'complete');
+  assert.equal(reply.records['cell:1:1'].Nota, 'parcela; registrada\r\nem campo');
+  assert.equal(reply.trialsByCell['cell:2:1'], 'VCU PR');
+  const imported = applySpreadsheetData({ plots: fieldPlots }, reply);
+  assert.equal(imported.groupingChanged, true);
+  assert.deepEqual(Array.from(imported.allocations, ({ name, plotCount, endPlotId }) => [name, plotCount, endPlotId]), [['EYT Sul', 2, '002'], ['VCU PR', 1, '001']]);
+  assert.equal(imported.plots[0].allocationId, imported.plots[1].allocationId);
+  assert.notEqual(imported.plots[0].allocationId, imported.plots[2].allocationId);
+  assert.equal(imported.plots[0].genotype, 'G01');
+  const moreFields = { ...reply, trialsByCell: {}, records: { 'cell:1:1': { Pedigree: 'P-01' } } };
+  const updated = applySpreadsheetData(imported, moreFields);
+  assert.equal(updated.groupingChanged, false);
+  assert.deepEqual(Array.from(plotSpreadsheetInfo(updated.plotHistory['cell:1:1']).fields, ([key, value]) => [key, value]).slice(-2),
+    [['Nota', 'parcela; registrada\r\nem campo'], ['Pedigree', 'P-01']]);
 
   let blob;
   const browser = {
