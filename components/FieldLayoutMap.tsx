@@ -8,7 +8,8 @@ import type { LayoutPlot, MapStyle, TrialAllocation, IssueKind, PlotIssue, PlotH
 export type { LayoutPlot, LayoutFinalization, PlotIssue, TrialAllocation } from '../domain/layout';
 import LayoutMovePreview from './LayoutMovePreview';
 import { parsePlantingSheet } from '../lib/plantingImport';
-import { trialSilhouettes } from '../lib/layoutGeometry';
+import { projectLayoutPlots, trialSilhouettes } from '../lib/layoutGeometry';
+import PlotDataCard from './PlotDataCard';
 import { duplicatePlotIds, plotCellKey, plotIssueFor } from '../lib/plotIdentity';
 import { linkSpreadsheetToPlots } from '../lib/plotSpreadsheetClient';
 import { applySpreadsheetData, spreadsheetTargets } from '../lib/plotSpreadsheetApply';
@@ -206,27 +207,10 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
   useEffect(() => { setIgnoreDuplicates(false); }, [duplicateKey, fileName]);
   const trialIds = [...new Set(plots.map((plot) => plot.trialId))];
   const colors = Object.fromEntries(trialIds.map((id, index) => { const allocation = allocations.find((item) => item.id === id); const trial = trials.find((item) => item.id === id); const name = allocation?.name ?? trialLabels[id] ?? trial?.name ?? ''; return [id, id === 'PULV' ? '#212121' : id === 'LNX' ? '#d7b229' : id === 'UNASSIGNED' ? '#8f9992' : allocation?.color ?? defaultTrialMapColor({ name, type: trial?.type }) ?? palette[index % palette.length]]; }));
-  const maxRow = Math.max(1, ...plots.map((plot) => plot.row));
-  const maxCol = Math.max(1, ...plots.map((plot) => plot.col));
   const trialName = (id: string) => id === 'UNASSIGNED' || id === categoryAllocationId ? defaultTrialName : trialLabels[id]?.trim() || trials.find((trial) => trial.id === id)?.name || (id === 'PULV' ? 'Pista Pulverização' : id === 'UNASSIGNED' ? 'Parcelas sem ensaio' : `Ensaio ${id}`);
 
-  const polygons = useMemo(() => {
-    const rad = rotation * Math.PI / 180;
-    const cos = Math.cos(rad), sin = Math.sin(rad);
-    const totalX = maxCol * plotLength + Math.max(0, maxCol - 1) * gapLength;
-    const totalY = maxRow * plotWidth + Math.max(0, maxRow - 1) * gapWidth;
-    const metersLat = 1 / 111111;
-    const metersLng = 1 / (111111 * Math.cos(center[0] * Math.PI / 180));
-    return plots.map((plot) => {
-      const col = flipX ? maxCol - plot.col : plot.col - 1;
-      const row = flipY ? plot.row - 1 : maxRow - plot.row;
-      const x0 = col * (plotLength + gapLength) - totalX / 2;
-      const y0 = row * (plotWidth + gapWidth) - totalY / 2;
-      const positions = [[x0,y0],[x0 + plotLength,y0],[x0 + plotLength,y0 + plotWidth],[x0,y0 + plotWidth]].map(([x,y]) => [center[0] + (x * sin + y * cos) * metersLat, center[1] + (x * cos - y * sin) * metersLng] as [number, number]);
-      const plotCenter: [number, number] = [(positions[0][0] + positions[2][0]) / 2, (positions[0][1] + positions[2][1]) / 2];
-      return { plot, positions, plotCenter };
-    });
-  }, [plots, maxCol, maxRow, plotLength, plotWidth, gapLength, gapWidth, rotation, flipX, flipY, center]);
+  const polygons = useMemo(() => plots.map(projectLayoutPlots(plots, { plotLength, plotWidth, gapLength, gapWidth, rotation, flipX, flipY }, center)),
+    [plots, plotLength, plotWidth, gapLength, gapWidth, rotation, flipX, flipY, center]);
 
   const silhouettes = useMemo(() => trialSilhouettes(polygons).map((shape) => ({ ...shape, color: allocations.find((allocation) => allocation.id === shape.id)?.color ?? '#2d7a57' })), [polygons, allocations]);
 
@@ -311,7 +295,11 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
         if (request === importRequest.current) setImportStatus('Lendo planilha de parcelas… ' + Math.round(processed / Math.max(1, total) * 100) + '%');
       });
       if (request !== importRequest.current) return;
-      const updated = applySpreadsheetData(plots, plotHistory, result);
+      const updated = applySpreadsheetData({ plots, allocations, plotHistory }, result);
+      if (updated.groupingChanged) {
+        setAllocations(updated.allocations);
+        setTrialLabels((labels) => ({ ...labels, ...Object.fromEntries(updated.allocations.map((item) => [item.id, item.name])) }));
+      }
       setImportedPlots(updated.plots); setPlotHistory(updated.plotHistory); setDirty(true); setImportStatus(updated.message);
     } catch (error) {
       if (request === importRequest.current) { setImportError(error instanceof Error ? error.message : 'Não foi possível vincular a planilha.'); setImportStatus(''); }
@@ -415,10 +403,12 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
     setAllocations(allocations.filter((allocation) => allocation.id !== id)); setDirty(true);
   }
   function renameAllocation(id: string, name: string) {
+    if (importing) return;
     setAllocations(allocations.map((allocation) => allocation.id === id ? { ...allocation, name } : allocation));
     setTrialLabels({ ...trialLabels, [id]: name }); setDirty(true);
   }
   function changeAllocationColor(id: string, color: string) {
+    if (importing) return;
     const existing = allocations.find((allocation) => allocation.id === id);
     const members = plots.filter((plot) => (plot.allocationId ?? plot.trialId) === id).sort((a, b) => a.row - b.row || a.col - b.col);
     const name = existing?.name ?? trialLabels[id] ?? trials.find((trial) => trial.id === id)?.name ?? id;
@@ -444,7 +434,7 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
     setDirty(true);
   }
   function clearIssue() {
-    if (!selectedPlotId) return;
+    if (!selectedPlotId || importing) return;
     const recordedAt = new Date().toISOString();
     const next = { ...plotIssues }; delete next[selectedPlotId];
     if (selectedPlot && next[selectedPlot.plotId]) { next[selectedPlotId] = { kind: 'Observação', note: '', cleared: true, updatedAt: recordedAt }; delete next[selectedPlot.plotId]; }
@@ -488,8 +478,8 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
           <details className="layout-control layout-flow-step"><summary>2. Posicionar no mapa</summary><div className="layout-flow-body"><label>Rotação <span className="rotation-entry"><input disabled={!isEditing} type="number" min="-360" max="360" step=".1" value={rotation} onChange={(event) => setAndDirty(() => setRotation(Number(event.target.value)))} aria-label="Ângulo de rotação em graus" /><b>°</b></span><input disabled={!isEditing} type="range" min="0" max="360" step=".5" value={((rotation % 360) + 360) % 360} onChange={(event) => setAndDirty(() => setRotation(Number(event.target.value)))} /></label><div className="layout-coordinate"><input disabled={!isEditing} value={centerInput} onChange={(event) => setCenterInput(event.target.value)} aria-label="Coordenada central" /><button disabled={!isEditing} onClick={applyCenter}>Ir</button></div><small className="layout-help">Digite o ângulo exato ou use a barra. Clique no ícone de mover, escolha a posição e clique novamente para fixar.</small><label className="layout-check"><input disabled={!isEditing} type="checkbox" checked={flipX} onChange={(event) => setAndDirty(() => setFlipX(event.target.checked))} />Espelhar horizontal</label><label className="layout-check"><input disabled={!isEditing} type="checkbox" checked={flipY} onChange={(event) => setAndDirty(() => setFlipY(event.target.checked))} />Espelhar vertical</label></div></details>
           <details className="layout-control layout-flow-step"><summary>3. Dimensões da parcela</summary><div className="layout-flow-body"><div className="layout-input-grid"><label>{widthHorizontal ? 'Largura (m)' : 'Comprimento'}<input disabled={!isEditing} type="number" min=".5" step=".5" value={plotLength} onChange={(event) => setAndDirty(() => setPlotLength(Number(event.target.value)))} /></label><label>{widthHorizontal ? 'Comprimento (m)' : 'Largura'}<input disabled={!isEditing} type="number" min=".2" step=".1" value={plotWidth} onChange={(event) => setAndDirty(() => setPlotWidth(Number(event.target.value)))} /></label><label>Espaçamento<input disabled={!isEditing} type="number" min="0" step=".1" value={gapLength} onChange={(event) => setAndDirty(() => setGapLength(Number(event.target.value)))} /></label><label>Entrelinhas<input disabled={!isEditing} type="number" min="0" step=".1" value={gapWidth} onChange={(event) => setAndDirty(() => setGapWidth(Number(event.target.value)))} /></label></div></div></details>
           <details className="layout-control layout-flow-step"><summary>4. Planilha de plots</summary><div className="layout-flow-body layout-file-step">
-            <label>Planilha de informações (.xlsx ou .xlsm)<input type="file" accept=".xlsx,.xlsm" disabled={!isEditing || !plots.length || importing || isSaving} onChange={(event) => { void importPlotInformation(event.target.files?.[0]); event.target.value = ''; }} /></label>
-            <small className="layout-help">Associação exata pelo PlotID ou Trat, como um PROCX. Para IDs repetidos, inclua Ensaio ou ROW e COL do croqui. O mapa pode ser salvo sem esta planilha.</small>
+            <label>Arquivo de informações (.csv ou .xlsx)<input type="file" accept=".csv,.xlsx,.xlsm" disabled={!isEditing || !plots.length || importing || isSaving} onChange={(event) => { void importPlotInformation(event.target.files?.[0]); event.target.value = ''; }} /></label>
+            <small className="layout-help">O arquivo associa os dados pelo PlotID ou Trat e separa os ensaios pela coluna Ensaio. Se um ID repetido ainda não puder ser distinguido pelo ensaio, inclua ROW e COL do croqui.</small>
           </div></details>
           <details className="layout-control layout-flow-step layout-occurrence" open={selectedPlot ? true : undefined}>
             <summary>Ocorrências de campo</summary>
@@ -568,6 +558,7 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
             {isEditing && plots.length > 0 && <LayoutMovePreview key={activeMapId} center={center} silhouettes={silhouettes} onPending={setMovePending} onConfirm={(next) => { setCenter(next); setCenterInput(`${next[0].toFixed(6)}, ${next[1].toFixed(6)}`); setDirty(true); }} />}
             {parcelLayer}
           </MapContainer>
+          {selectedPlot && <PlotDataCard plot={selectedPlot} trial={trialName(selectedPlot.trialId)} history={plotHistory[selectedPlotId]} onClose={() => setSelectedPlotId('')} />}
           <div className="layout-zoom-indicator">Zoom {mapZoom.toFixed(2)} / 24 · {savedLayouts.length - (savedSnapshot ? 1 : 0)} mapa(s) já alocado(s)</div><div className="layout-map-hint">{selectedPlot ? `Parcela ${selectedPlot.plotId} selecionada. Use o painel para registrar a ocorrência.` : isEditing ? 'Os mapas translúcidos já estão alocados. Posicione o novo mapa sem sobreposição.' : 'Clique em uma parcela para consultar seus dados e ocorrências.'}</div>
         </div>
       </div>

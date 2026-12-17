@@ -1,3 +1,5 @@
+import type { LayoutPlot, LayoutSettings } from '../domain/layout';
+
 type Point = [number, number];
 type Parcel = { plot: { trialId: string; row: number; col: number }; positions: Point[] };
 function hull(points: Point[]): Point[] {
@@ -21,4 +23,27 @@ export function trialSilhouettes(parcels: Parcel[]) {
 
 export function translateSilhouette(points: Point[], from: Point, to: Point): Point[] {
   return points.map(([lat, lng]) => [lat + to[0] - from[0], lng + to[1] - from[1]]);
+}
+
+export function projectLayoutPlots(plots: LayoutPlot[], settings: Partial<LayoutSettings>, center: Point) {
+  const { plotLength = 1, plotWidth = 6, gapLength = .1, gapWidth = 0, rotation = 0, flipX, flipY } = settings;
+  const bounds = plots.reduce((limit, plot) => {
+    limit.col = Math.max(limit.col, plot.col); limit.row = Math.max(limit.row, plot.row);
+    return limit;
+  }, { row: 1, col: 1 });
+  const angle = rotation * Math.PI / 180;
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  const totalX = bounds.col * plotLength + (bounds.col - 1) * gapLength;
+  const totalY = bounds.row * plotWidth + (bounds.row - 1) * gapWidth;
+  const metersLat = 1 / 111111;
+  const metersLng = 1 / (111111 * Math.cos(center[0] * Math.PI / 180));
+  const toPoint = (x: number, y: number): Point => [center[0] + (x * sin + y * cos) * metersLat, center[1] + (x * cos - y * sin) * metersLng];
+  return (plot: LayoutPlot) => {
+    const col = flipX ? bounds.col - plot.col : plot.col - 1;
+    const row = flipY ? plot.row - 1 : bounds.row - plot.row;
+    const x = col * (plotLength + gapLength) - totalX / 2;
+    const y = row * (plotWidth + gapWidth) - totalY / 2;
+    return { plot, positions: [toPoint(x,y), toPoint(x + plotLength,y), toPoint(x + plotLength,y + plotWidth), toPoint(x,y + plotWidth)],
+      plotCenter: toPoint(x + plotLength / 2, y + plotWidth / 2) };
+  };
 }
