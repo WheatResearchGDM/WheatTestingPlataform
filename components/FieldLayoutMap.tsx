@@ -10,8 +10,12 @@ import LayoutMovePreview from './LayoutMovePreview';
 import { parsePlantingSheet } from '../lib/plantingImport';
 import { trialSilhouettes } from '../lib/layoutGeometry';
 import { duplicatePlotIds, plotCellKey, plotIssueFor } from '../lib/plotIdentity';
-import { normalizePlotId } from '../lib/plotDataLink';
-import { prepareLayout } from '../lib/prepareLayout';
+import { linkSpreadsheetToPlots } from '../lib/plotSpreadsheetClient';
+import { applySpreadsheetData, spreadsheetTargets } from '../lib/plotSpreadsheetApply';
+import { carryPlotRecords, retainedAllocations } from '../lib/layoutRevision';
+import { downloadOccurrenceWorkbook, trialIssuesFor } from '../lib/mapOccurrences';
+import { defaultPhenologyProfile, phenologyCalendar, readPhenologyProfiles } from '../lib/phenology';
+import { categoryAllocationId, prepareLayout } from '../lib/prepareLayout';
 import { validateLayout } from '../lib/layoutValidation';
 import { writeStorageBatch } from '../lib/storage';
 import { getLocationMapUsage, mapCatalogIndex, readMapCatalog, writeMapCatalog } from '../lib/mapStorage';
@@ -156,11 +160,15 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
   const [importError, setImportError] = useState('');
   const [allocations, setAllocations] = useState<TrialAllocation[]>(() => savedSnapshot?.allocations ?? []);
   const [plotIssues, setPlotIssues] = useState<Record<string, PlotIssue>>(() => savedSnapshot?.plotIssues ?? {});
+  const [trialHistory, setTrialHistory] = useState<NonNullable<LayoutSnapshot['trialHistory']>>({});
+  const inheritedIssues = useMemo(() => trialIssuesFor(trialHistory), [trialHistory]);
   const [plotHistory, setPlotHistory] = useState<Record<string, PlotHistoryEntry[]>>(() => savedSnapshot?.plotHistory ?? {});
   const [selectedPlotId, setSelectedPlotId] = useState('');
   const [allocationName, setAllocationName] = useState('');
   const [rangeStart, setRangeStart] = useState('');
   const [rangeEnd, setRangeEnd] = useState('');
+  const [issueScope, setIssueScope] = useState<'plot' | 'trial'>('plot');
+  const [issueTrialId, setIssueTrialId] = useState('');
   const [issueKind, setIssueKind] = useState<IssueKind>('Observação');
   const [issueNote, setIssueNote] = useState('');
   const [replacementGenotype, setReplacementGenotype] = useState('');
@@ -168,6 +176,10 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
   const [city, setCity] = useState(savedMetadata?.city ?? location.city.replace(/\s*-\s*[A-Z]{2}$/, ''));
   const [areaTypes, setAreaTypes] = useState<string[]>(() => { try { const saved = JSON.parse(localStorage.getItem('field-wheat-area-types-v1') ?? '[]') as string[]; return [...new Set([...defaultAreaTypes, ...saved])]; } catch { return defaultAreaTypes; } });
   const [areaType, setAreaType] = useState(savedMetadata?.areaType ?? 'Ensaios');
+  const [primaryTrialName, setPrimaryTrialName] = useState('');
+  const [phenologyProfiles] = useState(readPhenologyProfiles);
+  const [phenologyId, setPhenologyId] = useState(() => defaultPhenologyProfile(location.city));
+  const phenologyProfile = phenologyProfiles.find((item) => item.id === phenologyId);
   const [folderName, setFolderName] = useState(savedMetadata?.mapName ?? '');
   const [customAreaType, setCustomAreaType] = useState('');
   const [plannedSowingDate, setPlannedSowingDate] = useState(savedMetadata?.plannedSowingDate ?? '');
@@ -186,6 +198,8 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
   }, [trials]);
 
   const plots = importedPlots ?? (savedSnapshot ? generatedPlots : []);
+  const defaultTrialName = primaryTrialName.trim() || customAreaType.trim() || areaType;
+  const hasUngroupedPlots = plots.some((plot) => !isUtilityPlot(plot) && (!plot.allocationId || plot.allocationId === categoryAllocationId));
   const duplicateIds = useMemo(() => duplicatePlotIds(plots), [plots]);
   const duplicateKey = duplicateIds.join('|');
   const [ignoreDuplicates, setIgnoreDuplicates] = useState(false);
@@ -194,7 +208,7 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
   const colors = Object.fromEntries(trialIds.map((id, index) => { const allocation = allocations.find((item) => item.id === id); const trial = trials.find((item) => item.id === id); const name = allocation?.name ?? trialLabels[id] ?? trial?.name ?? ''; return [id, id === 'PULV' ? '#212121' : id === 'LNX' ? '#d7b229' : id === 'UNASSIGNED' ? '#8f9992' : allocation?.color ?? defaultTrialMapColor({ name, type: trial?.type }) ?? palette[index % palette.length]]; }));
   const maxRow = Math.max(1, ...plots.map((plot) => plot.row));
   const maxCol = Math.max(1, ...plots.map((plot) => plot.col));
-  const trialName = (id: string) => trialLabels[id]?.trim() || trials.find((trial) => trial.id === id)?.name || (id === 'PULV' ? 'Pista Pulverização' : id === 'UNASSIGNED' ? 'Parcelas sem ensaio' : `Ensaio ${id}`);
+  const trialName = (id: string) => id === 'UNASSIGNED' || id === categoryAllocationId ? defaultTrialName : trialLabels[id]?.trim() || trials.find((trial) => trial.id === id)?.name || (id === 'PULV' ? 'Pista Pulverização' : id === 'UNASSIGNED' ? 'Parcelas sem ensaio' : `Ensaio ${id}`);
 
   const polygons = useMemo(() => {
     const rad = rotation * Math.PI / 180;
@@ -251,28 +265,17 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
     const sheet = workbook.getWorksheet(name);
     if (!sheet) throw new Error('Selecione uma aba válida do Excel.');
     const neutralPlots = parsePlantingSheet(sheet, excelFillColor);
-    const oldByPlotId = new Map<string, LayoutPlot[]>();
-    plots.forEach((plot) => { const key = normalizePlotId(plot.plotId); if (!oldByPlotId.has(key)) oldByPlotId.set(key, []); oldByPlotId.get(key)!.push(plot); });
-    const nextHistory: Record<string, PlotHistoryEntry[]> = {};
-    const nextIssues: Record<string, PlotIssue> = {};
-    neutralPlots.forEach((plot) => {
-      const previous = oldByPlotId.get(normalizePlotId(plot.plotId))?.shift();
-      if (!previous) return;
-      const previousKey = plotCellKey(previous), nextKey = plotCellKey(plot);
-      const history = plotHistory[previousKey];
-      if (history?.length) nextHistory[nextKey] = history;
-      const issue = plotIssueFor(plotIssues, previous);
-      if (issue) nextIssues[nextKey] = issue;
-    });
+    const carried = carryPlotRecords(neutralPlots, plots, plotHistory, plotIssues, true);
+    const nextAllocations = retainedAllocations(allocations, carried.plots);
     setSheetName(name); setGeneratedFromList(false); setWidthHorizontal(false);
-    setImportedPlots(neutralPlots); setAllocations([]); setPlotIssues(nextIssues); setPlotHistory(nextHistory); setSelectedPlotId('');
-    setTrialLabels({ PULV: 'Pista Pulverização', LNX: 'Linha auxiliar', UNASSIGNED: 'Parcelas sem ensaio' });
+    setImportedPlots(carried.plots); setAllocations(nextAllocations); setPlotIssues(carried.plotIssues); setPlotHistory(carried.plotHistory); setSelectedPlotId('');
+    setTrialLabels({ ...trialLabels, PULV: 'Pista Pulverização', LNX: 'Linha auxiliar', UNASSIGNED: 'Parcelas sem ensaio' });
     setTrialVisibility({}); setFileName(source); setDirty(true); setImportError('');
     setFitBoundsToken((value) => value + 1);
-    setImportStatus(neutralPlots.length.toLocaleString('pt-BR') + ' células carregadas da aba ' + name + '. Agora informe os nomes e intervalos dos ensaios.');
+    setImportStatus(neutralPlots.length.toLocaleString('pt-BR') + ' células carregadas da aba ' + name + '.');
   }
   function changeWorksheet(name: string) {
-    if (!workbookRef.current || (allocations.length && !window.confirm('Trocar a aba substitui as parcelas e os ensaios desta prévia. Continuar?'))) return;
+    if (!workbookRef.current || (allocations.length && !window.confirm('Trocar a aba substitui a grade. Os registros das parcelas identificadas serão mantidos. Continuar?'))) return;
     try { applyWorksheet(workbookRef.current, name, fileName); }
     catch (error) { setImportError(error instanceof Error ? error.message : 'Não foi possível ler esta aba.'); }
   }
@@ -298,6 +301,23 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
     } finally { if (request === importRequest.current) setImporting(false); }
   }
 
+  async function importPlotInformation(file?: File) {
+    if (!file || !plots.length || !isEditing || importing || isSaving) return;
+    const request = ++importRequest.current;
+    setImporting(true); setImportError(''); setImportStatus('Lendo planilha de parcelas…');
+    try {
+      const prepared = prepareLayout(plots, allocations, defaultTrialName);
+      const result = await linkSpreadsheetToPlots(file, spreadsheetTargets({ ...prepared, settings: currentSettings() }, defaultTrialName), (processed, total) => {
+        if (request === importRequest.current) setImportStatus('Lendo planilha de parcelas… ' + Math.round(processed / Math.max(1, total) * 100) + '%');
+      });
+      if (request !== importRequest.current) return;
+      const updated = applySpreadsheetData(plots, plotHistory, result);
+      setImportedPlots(updated.plots); setPlotHistory(updated.plotHistory); setDirty(true); setImportStatus(updated.message);
+    } catch (error) {
+      if (request === importRequest.current) { setImportError(error instanceof Error ? error.message : 'Não foi possível vincular a planilha.'); setImportStatus(''); }
+    } finally { if (request === importRequest.current) setImporting(false); }
+  }
+
   function currentSettings(): LayoutSettings { return { generatedFromList, widthHorizontal, plotLength, plotWidth, gapLength, gapWidth, rotation, flipX, flipY, mapStyle, showPlotIds, center, trialLabels, trialVisibility }; }
   async function saveLayout(startNew = false) {
     if (!isEditing || savingRef.current || importing) return;
@@ -306,17 +326,22 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
     try {
       const saved = new Date().toISOString();
       const category = customAreaType.trim() || areaType;
-      const mapFolderName = folderName.trim() || category;
-      const metadata: AreaMetadata = { city: city.trim(), areaType: category, plannedSowingDate, detectionThreshold, mapId: activeMapId, mapName: mapFolderName };
-      const prepared = prepareLayout(importedPlots ?? [], allocations, category);
+      const mapFolderName = folderName.trim() || primaryTrialName.trim() || category;
+      const metadata: AreaMetadata = { city: city.trim(), areaType: category, plannedSowingDate, detectionThreshold, mapId: activeMapId, mapName: mapFolderName, trialName: primaryTrialName.trim(), phenologyProfileId: phenologyId };
+      const prepared = prepareLayout(importedPlots ?? [], allocations, defaultTrialName);
       const settings = { ...currentSettings(), trialLabels: { ...trialLabels, ...Object.fromEntries(prepared.allocations.map((item) => [item.id, item.name])) } };
-      const snapshot: LayoutSnapshot = { plots: prepared.plots, fileName, savedAt: saved, settings, allocations: prepared.allocations, plotIssues, plotHistory, metadata };
+      const snapshot: LayoutSnapshot = { plots: prepared.plots, fileName, savedAt: saved, settings, allocations: prepared.allocations, plotIssues, plotHistory, trialHistory, metadata };
       validateLayout(snapshot);
       const nextLayouts = [...savedLayouts.filter((item) => item.metadata?.mapId !== activeMapId), snapshot];
       const nextTypes = areaTypes.includes(category) ? areaTypes : [...areaTypes, category];
       const storageUpdates = { [catalogKey]: stringifyLayout(mapCatalogIndex(nextLayouts)), [legacyStorageKey]: null, 'field-wheat-area-types-v1': JSON.stringify(nextTypes) };
-      const firstCoordinates = new Map(prepared.allocations.map((allocation) => [allocation.id, polygons.find(({ plot }) => (plot.allocationId ?? plot.trialId) === allocation.id && plot.plotId === allocation.startPlotId)?.plotCenter ?? center]));
-      const payload: LayoutFinalization = { storageUpdates, continueEditing: true, mapId: activeMapId, mapName: mapFolderName, location: { ...location, city: city.trim(), lat: center[0], lng: center[1] }, areaType: category, plannedSowingDate, fileName, allocations: prepared.allocations.map((allocation) => ({ ...allocation, firstPlotCoordinate: firstCoordinates.get(allocation.id) ?? center })), plots: prepared.plots, plotIssues };
+      const allocationStarts = new Map(prepared.allocations.map((allocation) => [allocation.id, allocation.startPlotId]));
+      const firstCoordinates = new Map<string, [number, number]>();
+      prepared.plots.forEach((plot, index) => {
+        const id = plot.allocationId ?? plot.trialId;
+        if (!firstCoordinates.has(id) && allocationStarts.get(id) === plot.plotId && polygons[index]) firstCoordinates.set(id, polygons[index].plotCenter);
+      });
+      const payload: LayoutFinalization = { storageUpdates, continueEditing: true, mapId: activeMapId, mapName: mapFolderName, location: { ...location, city: city.trim(), lat: center[0], lng: center[1] }, areaType: category, plannedSowingDate, fileName, allocations: prepared.allocations.map((allocation) => ({ ...allocation, firstPlotCoordinate: firstCoordinates.get(allocation.id) ?? center })), plots: prepared.plots, plotIssues, trialHistory, phenologyProfile };
       const usage = await writeMapCatalog(harvestId, location.id, nextLayouts);
       writeStorageBatch(storageUpdates);
       if (onFinalize) onFinalize(payload);
@@ -326,6 +351,7 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
       setImportStatus('Mapa e planejamento salvos.');
       // Keep the editor open; save actions remain in the fixed toolbar.
       if (startNew) {
+        setPrimaryTrialName(''); setPhenologyId(defaultPhenologyProfile(location.city)); setTrialHistory({}); setIssueTrialId(''); setIssueScope('plot');
         workbookRef.current = null; setSheetNames([]); setSheetName(''); setActiveMapId('mapa-' + Date.now()); setSavedSnapshot(null); setImportedPlots([]); setFileName(''); setAllocations([]); setPlotIssues({}); setPlotHistory({}); setTrialLabels({}); setTrialVisibility({}); setSelectedPlotId(''); setSavedAt(''); setFolderName('Croqui ' + (nextLayouts.length + 1)); setImportStatus('Mapa anterior salvo. Carregue as parcelas do próximo mapa.');
       }
       setIsEditing(true);
@@ -335,6 +361,9 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
   function restore(snapshot: LayoutSnapshot | null) {
     importRequest.current += 1; workbookRef.current = null; setSheetNames([]); setSheetName(''); setImportError(''); setImportStatus(''); setImporting(false); setMovePending(false);
     const settings = { ...defaults, ...(snapshot?.settings ?? {}) };
+    setPrimaryTrialName(snapshot?.metadata?.trialName ?? snapshot?.allocations?.find((item) => item.id === categoryAllocationId)?.name ?? '');
+    setPhenologyId(snapshot ? snapshot.metadata?.phenologyProfileId ?? '' : defaultPhenologyProfile(location.city));
+    setTrialHistory(snapshot?.trialHistory ?? {}); setIssueScope('plot'); setIssueTrialId('');
     setImportedPlots(snapshot?.plots ?? []); setFileName(snapshot?.fileName ?? ''); setSavedAt(snapshot?.savedAt ?? '');
     setGeneratedFromList(settings.generatedFromList ?? false); setWidthHorizontal(settings.widthHorizontal ?? false); setPlotLength(settings.plotLength); setPlotWidth(settings.plotWidth); setGapLength(settings.gapLength); setGapWidth(settings.gapWidth); setRotation(settings.rotation); setFlipX(settings.flipX); setFlipY(settings.flipY); setMapStyle(settings.mapStyle); setShowPlotIds(settings.showPlotIds);
     setCenter(settings.center); setCenterInput(`${settings.center[0].toFixed(6)}, ${settings.center[1].toFixed(6)}`); setTrialLabels(settings.trialLabels); setTrialVisibility(settings.trialVisibility); setAllocations(snapshot?.allocations ?? []); setPlotIssues(snapshot?.plotIssues ?? {}); setPlotHistory(snapshot?.plotHistory ?? {}); setCity(snapshot?.metadata?.city ?? location.city.replace(/\s*-\s*[A-Z]{2}$/, '')); setAreaType(snapshot?.metadata?.areaType ?? 'Ensaios'); setPlannedSowingDate(snapshot?.metadata?.plannedSowingDate ?? ''); setDetectionThreshold(snapshot?.metadata?.detectionThreshold ?? 1); setFolderName(snapshot?.metadata?.mapName ?? ''); setSelectedPlotId(''); setDirty(false); setIsEditing(!readOnly);
@@ -348,6 +377,7 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
   }
   function selectPlot(plotId: string) {
     setSelectedPlotId(plotId);
+    setIssueScope('plot');
     const plot = plots.find((item) => plotCellKey(item) === plotId);
     const issue = plot ? plotIssueFor(plotIssues, plot) : undefined;
     setIssueKind(issue?.kind ?? 'Observação'); setIssueNote(issue?.note ?? ''); setReplacementGenotype(issue?.replacementGenotype ?? '');
@@ -398,11 +428,18 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
     setAllocations([...allocations.filter((allocation) => allocation.id !== id), next]); setDirty(true);
   }
   function saveIssue() {
-    if (!selectedPlotId || !issueNote.trim()) return;
+    if (!issueNote.trim() || importing || (issueScope === 'plot' ? !selectedPlotId : !issueTrialId)) return;
     const recordedAt = new Date().toISOString();
-    const replacement = issueKind === 'Troca de genótipo' ? replacementGenotype.trim() : '';
-    const event: PlotHistoryEntry = { id: 'note-' + Date.now(), kind: issueKind, note: issueNote.trim(), replacementGenotype: replacement, recordedAt, source: 'manual' };
-    setPlotIssues({ ...plotIssues, [selectedPlotId]: { kind: issueKind, note: issueNote.trim(), replacementGenotype: replacement, updatedAt: recordedAt } });
+    const kind = issueScope === 'trial' && issueKind === 'Troca de genótipo' ? 'Observação' : issueKind;
+    const replacement = kind === 'Troca de genótipo' ? replacementGenotype.trim() : '';
+    const event: PlotHistoryEntry = { id: crypto.randomUUID(), kind, note: issueNote.trim(), replacementGenotype: replacement, recordedAt, source: 'manual' };
+    if (issueScope === 'trial') {
+      const available = allocations.some((item) => item.id === issueTrialId) || (hasUngroupedPlots && issueTrialId === categoryAllocationId);
+      if (!available) return;
+      setTrialHistory({ ...trialHistory, [issueTrialId]: [...(trialHistory[issueTrialId] ?? []), event] });
+      setIssueNote(''); setDirty(true); return;
+    }
+    setPlotIssues({ ...plotIssues, [selectedPlotId]: { kind, note: issueNote.trim(), replacementGenotype: replacement, updatedAt: recordedAt } });
     setPlotHistory({ ...plotHistory, [selectedPlotId]: [...(plotHistory[selectedPlotId] ?? []), event] });
     setDirty(true);
   }
@@ -433,7 +470,7 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
   const selectedPlot = plots.find((plot) => plotCellKey(plot) === selectedPlotId);
 
   const trialNamesKey = trials.map((trial) => trial.id + ':' + trial.name).join('|');
-  const parcelLayer = useMemo(() => polygons.filter(({ plot }) => trialVisibility[plot.trialId] !== false).map(({ plot, positions, plotCenter }) => { const issue = plotIssueFor(plotIssues, plot); const selected = selectedPlotId === plotCellKey(plot); const sequenceBreak = isEditing && brokenSequencePlotIds.has(plot.plotId); const showMapLabel = !isUtilityPlot(plot); return <Fragment key={`${plot.plotId}-${plot.row}-${plot.col}`}><Polygon positions={positions} eventHandlers={{ click: () => selectPlot(plotCellKey(plot)) }} pathOptions={{ color: selected ? '#00d4ff' : issue ? issueColor(issue) : '#ffffff', weight: selected ? 3.5 : issue ? 2.4 : .7, fillColor: colors[plot.trialId] ?? '#4d885e', fillOpacity: selected ? .9 : .7 }}><Tooltip sticky><b>PlotID / Trat {plot.plotId}</b>{sequenceBreak && <><br /><strong style={{ color: '#c6382f' }}>Quebra de sequência</strong></>}<br />Ensaio: {trialName(plot.trialId)}<br />Linha {plot.row} · Coluna {plot.col}<br />Genótipo: {plot.genotype || 'não informado'}{plot.genealogy && <><br />Genealogia: {plot.genealogy}</>}{issue && <><br /><strong style={{ color: issueColor(issue) }}>{issue.kind}</strong><br />{issue.note}{issue.replacementGenotype && <><br />Novo genótipo: {issue.replacementGenotype}</>}</>}</Tooltip></Polygon>{showMapLabel && showPlotIds && mapZoom >= 18 && <Marker position={plotCenter} interactive={false} zIndexOffset={sequenceBreak ? 1200 : 0} icon={divIcon({ className:`layout-plot-id-icon${sequenceBreak ? ' sequence-break' : ''}`, html:`<span>${escapeHtml(plot.plotId)}</span>`, iconSize:[54,18], iconAnchor:[27,9] })} />}{issue && <Marker position={plotCenter} interactive={false} zIndexOffset={900} icon={divIcon({ className:`layout-issue-icon ${issue.kind === 'Observação' ? 'note' : 'alert'}`, html:'<span>!</span>', iconSize:[20,20], iconAnchor:[-8,10] })} />}{showMapLabel && firstPlotByTrial[plot.trialId]?.row === plot.row && firstPlotByTrial[plot.trialId]?.col === plot.col && <Marker position={positions[0]} interactive={false} zIndexOffset={1000} icon={divIcon({ className:'layout-trial-start-icon', html:`<span>${escapeHtml(trialName(plot.trialId))}</span>`, iconSize:[140,26], iconAnchor:[0,26] })} />}</Fragment>; }), [polygons, plotIssues, selectedPlotId, isEditing, brokenSequencePlotIds, showPlotIds, mapZoom, trialVisibility, allocations, trialLabels, trialNamesKey]);
+  const parcelLayer = useMemo(() => polygons.filter(({ plot }) => trialVisibility[plot.trialId] !== false).map(({ plot, positions, plotCenter }) => { const issue = plotIssueFor(plotIssues, plot, inheritedIssues.get(plot.allocationId ?? plot.trialId)); const selected = selectedPlotId === plotCellKey(plot); const sequenceBreak = isEditing && brokenSequencePlotIds.has(plot.plotId); const showMapLabel = !isUtilityPlot(plot); return <Fragment key={`${plot.plotId}-${plot.row}-${plot.col}`}><Polygon positions={positions} eventHandlers={{ click: () => selectPlot(plotCellKey(plot)) }} pathOptions={{ color: selected ? '#00d4ff' : issue ? issueColor(issue) : '#ffffff', weight: selected ? 3.5 : issue ? 2.4 : .7, fillColor: colors[plot.trialId] ?? '#4d885e', fillOpacity: selected ? .9 : .7 }}><Tooltip sticky><b>PlotID / Trat {plot.plotId}</b>{sequenceBreak && <><br /><strong style={{ color: '#c6382f' }}>Quebra de sequência</strong></>}<br />Ensaio: {trialName(plot.trialId)}<br />Linha {plot.row} · Coluna {plot.col}<br />Genótipo: {plot.genotype || 'não informado'}{plot.genealogy && <><br />Genealogia: {plot.genealogy}</>}{issue && <><br /><strong style={{ color: issueColor(issue) }}>{issue.kind}</strong><br />{issue.note}{issue.replacementGenotype && <><br />Novo genótipo: {issue.replacementGenotype}</>}</>}</Tooltip></Polygon>{showMapLabel && showPlotIds && mapZoom >= 18 && <Marker position={plotCenter} interactive={false} zIndexOffset={sequenceBreak ? 1200 : 0} icon={divIcon({ className:`layout-plot-id-icon${sequenceBreak ? ' sequence-break' : ''}`, html:`<span>${escapeHtml(plot.plotId)}</span>`, iconSize:[54,18], iconAnchor:[27,9] })} />}{issue && <Marker position={plotCenter} interactive={false} zIndexOffset={900} icon={divIcon({ className:`layout-issue-icon ${issue.kind === 'Observação' ? 'note' : 'alert'}`, html:'<span>!</span>', iconSize:[20,20], iconAnchor:[-8,10] })} />}{showMapLabel && firstPlotByTrial[plot.trialId]?.row === plot.row && firstPlotByTrial[plot.trialId]?.col === plot.col && <Marker position={positions[0]} interactive={false} zIndexOffset={1000} icon={divIcon({ className:'layout-trial-start-icon', html:`<span>${escapeHtml(trialName(plot.trialId))}</span>`, iconSize:[140,26], iconAnchor:[0,26] })} />}</Fragment>; }), [polygons, plotIssues, inheritedIssues, selectedPlotId, isEditing, brokenSequencePlotIds, showPlotIds, mapZoom, trialVisibility, allocations, trialLabels, trialNamesKey, defaultTrialName]);
 
   return <div className="layout-modal" role="dialog" aria-modal="true" aria-label={`Croqui de ${location.name}`}>
     <button type="button" className="layout-backdrop" onClick={requestClose} aria-label="Fechar janela do croqui" />
@@ -441,22 +478,71 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
       <header><div><span>CROQUI DA ÁREA · {location.id}</span><h2>{location.name}</h2><p>{location.city} · {visibleCount.toLocaleString('pt-BR')} parcelas</p></div><button type="button" className="layout-close" onClick={requestClose} aria-label="Fechar croqui">×</button></header>
       <div className="layout-workspace">
         <aside>
-          <div className="layout-control layout-area-data"><h3>Dados da área</h3><label>Categoria de ensaio / nome do mapa<select disabled={!isEditing} value={areaType} onChange={(event) => setAndDirty(() => setAreaType(event.target.value))}>{areaTypes.map((type) => <option key={type}>{type}</option>)}</select></label>{areaType === 'Outro' && <label>Nova categoria<input disabled={!isEditing} value={customAreaType} onChange={(event) => setAndDirty(() => setCustomAreaType(event.target.value))} placeholder="Digite para salvar como nova opção" /></label>}<label>Cidade<input disabled={!isEditing} value={city} onChange={(event) => setAndDirty(() => setCity(event.target.value))} placeholder="Município da área" /></label><label>Data prevista de semeadura<input disabled={!isEditing} type="date" value={plannedSowingDate} onChange={(event) => setAndDirty(() => setPlannedSowingDate(event.target.value))} /></label><small className="layout-help">A data prevista gera o calendário fenológico quando o croqui for salvo.</small><div className={`layout-readiness ${city.trim() && plannedSowingDate && plots.length ? 'ready' : ''}`}>{city.trim() && plannedSowingDate && allocations.length ? 'Pronto para gerar a base de gestão e o calendário.' : 'Informe cidade e semeadura. Você pode nomear os ensaios depois de salvar.'}</div></div>
-          <section className="layout-control layout-file-step"><h3>1. Carregar croqui do Excel</h3><p>Use o mapa em grade: cada célula representa uma parcela, com seu PlotID/Trat e a cor do Excel.</p><label>Arquivo do croqui (.xlsx)<input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={!isEditing || importing || isSaving || storageInitializing} onChange={(event) => { void importLayout(event.target.files?.[0]); event.target.value = ''; }} /></label>{sheetNames.length > 0 && <label>Aba do Excel<select disabled={importing || !isEditing} value={sheetName} onChange={(event) => changeWorksheet(event.target.value)}>{sheetNames.map((name) => <option key={name}>{name}</option>)}</select></label>}{fileName && <small>Arquivo atual: {fileName}</small>}{importStatus && <p role="status">{importStatus}</p>}{importError && <p role="alert">{importError}</p>}</section>
-          {duplicateIds.length > 0 && !ignoreDuplicates && <section className="duplicate-warning" role="status"><b>PlotIDs repetidos: {duplicateIds.slice(0, 10).join(', ')}{duplicateIds.length > 10 ? '…' : ''}</b><p>Você pode continuar. As parcelas serão mantidas separadas pela posição no croqui.</p><button type="button" onClick={() => setIgnoreDuplicates(true)}>Ignorar aviso</button></section>}
-          <div className="layout-control layout-allocation"><h3>2. Nomear os ensaios</h3><small className="layout-help">Opcional: nomeie agora ou depois de salvar. As parcelas ainda não identificadas serão agrupadas pela categoria do mapa. Informe o nome e o número Trat inicial e final. A cor do ensaio será trazida do preenchimento das células do Excel; PULV e LNX mantêm suas cores automáticas.</small>{isEditing && <div className={brokenSequencePlotIds.size ? 'sequence-diagnostic warning' : 'sequence-diagnostic'}><b>{brokenSequencePlotIds.size}</b><span>{brokenSequencePlotIds.size ? 'PlotIDs nas bordas de sequências interrompidas estão destacados em vermelho no mapa.' : 'Nenhuma quebra de sequência detectada.'}</span><label>Salto mínimo<input type="number" min="1" value={detectionThreshold} onChange={(event) => setDetectionThreshold(Number(event.target.value) || 1)} /></label></div>}{allocations.length > 0 && <div className="layout-allocation-list registration">{allocations.map((allocation) => <div key={allocation.id}><i style={{ background: allocation.color }} /><span><b>{allocation.name}</b><small>Trat inicial: {allocation.startPlotId} · Trat final: {allocation.endPlotId} · {allocation.plotCount} parcelas</small></span>{isEditing && <button className="allocation-delete" onClick={() => { if (window.confirm(`Remover o ensaio ${allocation.name} deste croqui?`)) removeAllocation(allocation.id); }}>Excluir</button>}</div>)}</div>}<details className="layout-advanced-detection" open><summary>Definir intervalo do ensaio</summary><div className="layout-input-grid"><label>Nome do ensaio<input disabled={!isEditing} value={allocationName} onChange={(event) => setAllocationName(event.target.value)} placeholder="Ex.: VCU I Precoce" /></label></div><div className="layout-range-grid"><label>Trat / parcela inicial<input list={`plot-options-${location.id}`} disabled={!isEditing} value={rangeStart} onChange={(event) => setRangeStart(event.target.value)} /></label><button disabled={!isEditing || !selectedPlotId} onClick={() => setRangeStart(selectedPlot?.plotId ?? '')}>Usar selecionada</button><label>Trat / parcela final<input list={`plot-options-${location.id}`} disabled={!isEditing} value={rangeEnd} onChange={(event) => setRangeEnd(event.target.value)} /></label><button disabled={!isEditing || !selectedPlotId} onClick={() => setRangeEnd(selectedPlot?.plotId ?? '')}>Usar selecionada</button></div><button className="layout-action-button" disabled={!isEditing || !allocationName.trim() || !rangeStart || !rangeEnd} onClick={applyAllocation}>Colorir e etiquetar ensaio</button></details></div>
-          <div className="layout-control"><h3>3. Posicionar no mapa</h3><label>Rotação <span className="rotation-entry"><input disabled={!isEditing} type="number" min="-360" max="360" step=".1" value={rotation} onChange={(event) => setAndDirty(() => setRotation(Number(event.target.value)))} aria-label="Ângulo de rotação em graus" /><b>°</b></span><input disabled={!isEditing} type="range" min="0" max="360" step=".5" value={((rotation % 360) + 360) % 360} onChange={(event) => setAndDirty(() => setRotation(Number(event.target.value)))} /></label><div className="layout-coordinate"><input disabled={!isEditing} value={centerInput} onChange={(event) => setCenterInput(event.target.value)} aria-label="Coordenada central" /><button disabled={!isEditing} onClick={applyCenter}>Ir</button></div><small className="layout-help">Digite o ângulo exato ou use a barra. Clique no ícone de mover, escolha a posição e clique novamente para fixar.</small><label className="layout-check"><input disabled={!isEditing} type="checkbox" checked={flipX} onChange={(event) => setAndDirty(() => setFlipX(event.target.checked))} />Espelhar horizontal</label><label className="layout-check"><input disabled={!isEditing} type="checkbox" checked={flipY} onChange={(event) => setAndDirty(() => setFlipY(event.target.checked))} />Espelhar vertical</label></div>
-          <div className="layout-control"><h3>Dimensões da parcela</h3><div className="layout-input-grid"><label>{widthHorizontal ? 'Largura (m)' : 'Comprimento'}<input disabled={!isEditing} type="number" min=".5" step=".5" value={plotLength} onChange={(event) => setAndDirty(() => setPlotLength(Number(event.target.value)))} /></label><label>{widthHorizontal ? 'Comprimento (m)' : 'Largura'}<input disabled={!isEditing} type="number" min=".2" step=".1" value={plotWidth} onChange={(event) => setAndDirty(() => setPlotWidth(Number(event.target.value)))} /></label><label>Espaçamento<input disabled={!isEditing} type="number" min="0" step=".1" value={gapLength} onChange={(event) => setAndDirty(() => setGapLength(Number(event.target.value)))} /></label><label>Entrelinhas<input disabled={!isEditing} type="number" min="0" step=".1" value={gapWidth} onChange={(event) => setAndDirty(() => setGapWidth(Number(event.target.value)))} /></label></div></div>
-<details className="layout-control layout-extras" open={Boolean(selectedPlot)}><summary>Outras opções · mapas, dados e ocorrências</summary>
+          <details className="layout-control layout-flow-step" open><summary>1. Nome do ensaio</summary><div className="layout-flow-body">
+            <label>Nome do ensaio<input value={primaryTrialName} maxLength={100} disabled={!isEditing || importing} placeholder="Ex.: VCU Centro 2026" onChange={(event) => setAndDirty(() => setPrimaryTrialName(event.target.value))} /></label>
+            <small className="layout-help">O nome identifica as parcelas sem intervalo próprio. Para dividir a grade, use os intervalos de ensaios.</small>
+            <section className="layout-control layout-file-step"><h3>Grade de plantio</h3><p>Cada célula da grade representa uma parcela com seu PlotID ou Trat.</p><label>Arquivo do croqui (.xlsx)<input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={!isEditing || importing || isSaving || storageInitializing} onChange={(event) => { void importLayout(event.target.files?.[0]); event.target.value = ''; }} /></label>{sheetNames.length > 0 && <label>Aba do Excel<select disabled={importing || !isEditing} value={sheetName} onChange={(event) => changeWorksheet(event.target.value)}>{sheetNames.map((name) => <option key={name}>{name}</option>)}</select></label>}{fileName && <small>Arquivo atual: {fileName}</small>}{importStatus && <p role="status">{importStatus}</p>}{importError && <p role="alert">{importError}</p>}</section>
+            {duplicateIds.length > 0 && !ignoreDuplicates && <section className="duplicate-warning" role="status"><b>PlotIDs repetidos: {duplicateIds.slice(0, 10).join(', ')}{duplicateIds.length > 10 ? '…' : ''}</b><p>Você pode continuar. As parcelas serão mantidas separadas pela posição no croqui.</p><button type="button" onClick={() => setIgnoreDuplicates(true)}>Ignorar aviso</button></section>}
+            <div className="layout-control layout-allocation"><h3>Intervalos de ensaios</h3><small className="layout-help">Use intervalos de Trat para organizar vários ensaios na mesma grade.</small>{isEditing && <div className={brokenSequencePlotIds.size ? 'sequence-diagnostic warning' : 'sequence-diagnostic'}><b>{brokenSequencePlotIds.size}</b><span>{brokenSequencePlotIds.size ? 'PlotIDs nas bordas de sequências interrompidas estão destacados em vermelho no mapa.' : 'Nenhuma quebra de sequência detectada.'}</span><label>Salto mínimo<input type="number" min="1" value={detectionThreshold} onChange={(event) => setDetectionThreshold(Number(event.target.value) || 1)} /></label></div>}{allocations.length > 0 && <div className="layout-allocation-list registration">{allocations.map((allocation) => <div key={allocation.id}><i style={{ background: allocation.color }} /><span><b>{allocation.name}</b><small>Trat inicial: {allocation.startPlotId} · Trat final: {allocation.endPlotId} · {allocation.plotCount} parcelas</small></span>{isEditing && <button className="allocation-delete" onClick={() => { if (window.confirm(`Remover o ensaio ${allocation.name} deste croqui?`)) removeAllocation(allocation.id); }}>Excluir</button>}</div>)}</div>}<details className="layout-advanced-detection"><summary>Definir intervalo do ensaio</summary><div className="layout-input-grid"><label>Nome do ensaio<input disabled={!isEditing} value={allocationName} onChange={(event) => setAllocationName(event.target.value)} placeholder="Ex.: VCU I Precoce" /></label></div><div className="layout-range-grid"><label>Trat / parcela inicial<input list={`plot-options-${location.id}`} disabled={!isEditing} value={rangeStart} onChange={(event) => setRangeStart(event.target.value)} /></label><button disabled={!isEditing || !selectedPlotId} onClick={() => setRangeStart(selectedPlot?.plotId ?? '')}>Usar selecionada</button><label>Trat / parcela final<input list={`plot-options-${location.id}`} disabled={!isEditing} value={rangeEnd} onChange={(event) => setRangeEnd(event.target.value)} /></label><button disabled={!isEditing || !selectedPlotId} onClick={() => setRangeEnd(selectedPlot?.plotId ?? '')}>Usar selecionada</button></div><button className="layout-action-button" disabled={!isEditing || !allocationName.trim() || !rangeStart || !rangeEnd} onClick={applyAllocation}>Colorir e etiquetar ensaio</button></details></div>
+          </div></details>
+          <details className="layout-control layout-flow-step"><summary>2. Posicionar no mapa</summary><div className="layout-flow-body"><label>Rotação <span className="rotation-entry"><input disabled={!isEditing} type="number" min="-360" max="360" step=".1" value={rotation} onChange={(event) => setAndDirty(() => setRotation(Number(event.target.value)))} aria-label="Ângulo de rotação em graus" /><b>°</b></span><input disabled={!isEditing} type="range" min="0" max="360" step=".5" value={((rotation % 360) + 360) % 360} onChange={(event) => setAndDirty(() => setRotation(Number(event.target.value)))} /></label><div className="layout-coordinate"><input disabled={!isEditing} value={centerInput} onChange={(event) => setCenterInput(event.target.value)} aria-label="Coordenada central" /><button disabled={!isEditing} onClick={applyCenter}>Ir</button></div><small className="layout-help">Digite o ângulo exato ou use a barra. Clique no ícone de mover, escolha a posição e clique novamente para fixar.</small><label className="layout-check"><input disabled={!isEditing} type="checkbox" checked={flipX} onChange={(event) => setAndDirty(() => setFlipX(event.target.checked))} />Espelhar horizontal</label><label className="layout-check"><input disabled={!isEditing} type="checkbox" checked={flipY} onChange={(event) => setAndDirty(() => setFlipY(event.target.checked))} />Espelhar vertical</label></div></details>
+          <details className="layout-control layout-flow-step"><summary>3. Dimensões da parcela</summary><div className="layout-flow-body"><div className="layout-input-grid"><label>{widthHorizontal ? 'Largura (m)' : 'Comprimento'}<input disabled={!isEditing} type="number" min=".5" step=".5" value={plotLength} onChange={(event) => setAndDirty(() => setPlotLength(Number(event.target.value)))} /></label><label>{widthHorizontal ? 'Comprimento (m)' : 'Largura'}<input disabled={!isEditing} type="number" min=".2" step=".1" value={plotWidth} onChange={(event) => setAndDirty(() => setPlotWidth(Number(event.target.value)))} /></label><label>Espaçamento<input disabled={!isEditing} type="number" min="0" step=".1" value={gapLength} onChange={(event) => setAndDirty(() => setGapLength(Number(event.target.value)))} /></label><label>Entrelinhas<input disabled={!isEditing} type="number" min="0" step=".1" value={gapWidth} onChange={(event) => setAndDirty(() => setGapWidth(Number(event.target.value)))} /></label></div></div></details>
+          <details className="layout-control layout-flow-step"><summary>4. Planilha de plots</summary><div className="layout-flow-body layout-file-step">
+            <label>Planilha de informações (.xlsx ou .xlsm)<input type="file" accept=".xlsx,.xlsm" disabled={!isEditing || !plots.length || importing || isSaving} onChange={(event) => { void importPlotInformation(event.target.files?.[0]); event.target.value = ''; }} /></label>
+            <small className="layout-help">Associação exata pelo PlotID ou Trat, como um PROCX. Para IDs repetidos, inclua Ensaio ou ROW e COL do croqui. O mapa pode ser salvo sem esta planilha.</small>
+          </div></details>
+          <details className="layout-control layout-flow-step layout-occurrence" open={selectedPlot ? true : undefined}>
+            <summary>Ocorrências de campo</summary>
+            <div className="layout-flow-body">
+              <label>Abrangência<select value={issueScope} disabled={!isEditing || importing} onChange={(event) => {
+                const scope = event.target.value as 'plot' | 'trial';
+                setIssueScope(scope); setIssueNote(''); setIssueKind('Observação');
+                if (scope === 'trial' && selectedPlot) setIssueTrialId(selectedPlot.allocationId ?? categoryAllocationId);
+              }}><option value="plot">Parcela selecionada</option><option value="trial">Ensaio inteiro</option></select></label>
+              {issueScope === 'trial' ? <label>Ensaio<select disabled={!isEditing || importing} value={issueTrialId} onChange={(event) => setIssueTrialId(event.target.value)}>
+                <option value="">Selecione</option>
+                {allocations.filter((item) => item.id !== categoryAllocationId).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                {hasUngroupedPlots && <option value={categoryAllocationId}>{defaultTrialName}</option>}
+              </select></label> : selectedPlot ? <div className="layout-selected-plot"><b>{selectedPlot.plotId}</b><small>{trialName(selectedPlot.trialId)} · linha {selectedPlot.row}, coluna {selectedPlot.col}</small></div> :
+                <small className="layout-help">Clique em uma parcela no mapa para registrar uma ocorrência específica.</small>}
+              {(issueScope === 'trial' || selectedPlot) && <>
+                <label>Tipo<select disabled={!isEditing || importing} value={issueKind} onChange={(event) => setIssueKind(event.target.value as IssueKind)}>
+                  <option>Observação</option><option>Alerta</option><option>Falha de semeadura</option><option>Sem falha</option><option>Linha entupida</option><option>Passada de pulverizador</option><option>Fitotoxidez</option><option>Parcela perdida</option>
+                  {issueScope === 'plot' && <option>Troca de genótipo</option>}<option>Outro</option>
+                </select></label>
+                {issueScope === 'plot' && issueKind === 'Troca de genótipo' && <label>Novo genótipo<input disabled={!isEditing || importing} value={replacementGenotype} onChange={(event) => setReplacementGenotype(event.target.value)} /></label>}
+                <label>Descrição<textarea disabled={!isEditing || importing} value={issueNote} onChange={(event) => setIssueNote(event.target.value)} /></label>
+                {isEditing && <div className="layout-issue-actions">{issueScope === 'plot' && <button type="button" onClick={clearIssue} disabled={importing || !selectedPlot || !plotIssueFor(plotIssues, selectedPlot)}>Remover</button>}
+                  <button type="button" className="layout-action-button" onClick={saveIssue} disabled={importing || !issueNote.trim() || (issueScope === 'trial' && !issueTrialId)}>Registrar ocorrência</button>
+                </div>}
+              </>}
+              <button type="button" className="layout-action-button" disabled={!plots.length || importing} onClick={() => {
+                const prepared = prepareLayout(plots, allocations, defaultTrialName);
+                void downloadOccurrenceWorkbook({ ...prepared, plotIssues, plotHistory, trialHistory, fileName, savedAt, settings: currentSettings(),
+                  metadata: { city, areaType, plannedSowingDate, detectionThreshold, mapName: folderName || defaultTrialName } }).catch((error) =>
+                  setImportError(error instanceof Error ? error.message : 'Não foi possível exportar as ocorrências.'));
+              }}>Baixar ocorrências (.xlsx)</button>
+            </div>
+          </details>
+          <details className="layout-control layout-extras"><summary>Opções do croqui · área, pastas e camadas</summary>
           <div className="layout-control layout-map-catalog"><h3>Pastas de croqui deste local</h3><label>Nome da pasta<input disabled={!isEditing} value={folderName} onChange={(event) => { setFolderName(event.target.value); setDirty(true); }} placeholder="Ex.: VCU Centro 2026" /></label><label>Mapa ativo<select value={activeMapId} onChange={(event) => selectMap(event.target.value)}>{savedLayouts.map((item) => <option key={item.metadata?.mapId} value={item.metadata?.mapId}>{getMapFolderName(item)}</option>)}{!savedLayouts.some((item) => item.metadata?.mapId === activeMapId) && <option value={activeMapId}>Novo mapa</option>}</select></label>{!readOnly && <button className="layout-action-button" type="button" onClick={newMap}>＋ Inserir novo mapa de plantio</button>}<small className="layout-help">Cada mapa é salvo no aparelho, isolado por categoria. Uso: {(mapUsage.usedBytes / 1024 ** 3).toFixed(2)} / 2 GB. A cota real depende do espaço liberado pelo navegador.</small></div>
 
-          <div className="layout-upload-notice"><b>Planilha de controle por parcela</b><small>Para vincular dados sem interromper o mapa, use a aba “Locais e croquis”. A leitura do Excel ocorre em segundo plano e cada linha fica registrada no histórico do PlotID correspondente.</small></div>
+          <div className="layout-control layout-area-data"><h3>Dados da área e ciclo</h3><label>Categoria da área<select disabled={!isEditing} value={areaType} onChange={(event) => setAndDirty(() => setAreaType(event.target.value))}>{areaTypes.map((type) => <option key={type}>{type}</option>)}</select></label>{areaType === 'Outro' && <label>Nova categoria<input disabled={!isEditing} value={customAreaType} onChange={(event) => setAndDirty(() => setCustomAreaType(event.target.value))} placeholder="Digite para salvar como nova opção" /></label>}<label>Cidade<input disabled={!isEditing} value={city} onChange={(event) => setAndDirty(() => setCity(event.target.value))} placeholder="Município da área" /></label><label>Data prevista de semeadura<input disabled={!isEditing} type="date" value={plannedSowingDate} onChange={(event) => setAndDirty(() => setPlannedSowingDate(event.target.value))} /></label><label>Perfil fenológico<select disabled={!isEditing} value={phenologyId} onChange={(event) => setAndDirty(() => setPhenologyId(event.target.value))}>
+    <option value="">Calendário padrão da plataforma</option>
+    {phenologyProfiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.crop} · {profile.region}</option>)}
+  </select></label>
+  {phenologyProfile?.example && <small className="layout-help">Perfil com dias iniciais de exemplo. Edite os valores em Gerenciamento → Ciclo fenológico.</small>}
+  {phenologyProfile && plannedSowingDate && <details><summary>Datas fenológicas previstas</summary><dl className="layout-phenology-dates">
+    {phenologyCalendar(plannedSowingDate, phenologyProfile).map((phase) => <div key={phase.name}><dt>{phase.name}</dt><dd>{phase.date.split('-').reverse().join('/')}</dd></div>)}
+  </dl></details>}
+</div>
           {!readOnly && <ListLayoutBeta disabled={!isEditing || importing || isSaving} onApply={(result, options, source) => {
             if (importedPlots?.length && !window.confirm('Substituir as parcelas e os ensaios da prévia atual pela lista?')) return false;
             workbookRef.current = null; setSheetNames([]); setSheetName('');
-            setGeneratedFromList(true); setImportedPlots(result.plots); setAllocations(result.allocations);
+            const carried = carryPlotRecords(result.plots, plots, plotHistory, plotIssues, false);
+            setGeneratedFromList(true); setImportedPlots(carried.plots); setAllocations(result.allocations);
             setTrialLabels(Object.fromEntries(result.allocations.map((a) => [a.id, a.name])));
-            setTrialVisibility({}); setPlotIssues({}); setPlotHistory({}); setSelectedPlotId('');
+            setTrialVisibility({}); setPlotIssues(carried.plotIssues); setPlotHistory(carried.plotHistory); setSelectedPlotId('');
             setWidthHorizontal(true); setPlotLength(options.width); setPlotWidth(options.length); setGapLength(result.gap); setGapWidth(0);
             setFlipX(false); setFlipY(false); setFileName(`Lista beta · ${source}`);
             setDirty(true); setImportError(''); setImportStatus(`${result.plots.length} parcelas geradas em zigue-zague. Confira e conclua o cadastro.`);
@@ -464,7 +550,6 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
           }} />}
           {savedAt && <div className="layout-linked"><span>✓ CROQUI VINCULADO</span><b>{location.name}</b><small>{harvestId} · salvo em {new Date(savedAt).toLocaleString('pt-BR')}</small></div>}
           <datalist id={`plot-options-${location.id}`}>{[...new Set(plots.map((plot) => plot.plotId))].map((plotId) => <option key={plotId} value={plotId} />)}</datalist>
-          <div className={`layout-control layout-occurrence ${selectedPlot ? 'selected' : ''}`}><h3>Ocorrência na implantação</h3>{selectedPlot ? <><div className="layout-selected-plot"><span>PARCELA SELECIONADA</span><b>{selectedPlot.plotId}</b><small>{trialName(selectedPlot.trialId)} · linha {selectedPlot.row}, coluna {selectedPlot.col}</small></div><label>Tipo<select disabled={!isEditing} value={issueKind} onChange={(event) => setIssueKind(event.target.value as IssueKind)}><option>Observação</option><option>Alerta</option><option>Troca de genótipo</option><option>Linha entupida</option><option>Falha de semeadura</option><option>Passada de pulverizador</option><option>Fitotoxidez</option><option>Parcela perdida</option><option>Outro</option></select></label>{issueKind === 'Troca de genótipo' && <label>Novo genótipo<input disabled={!isEditing} value={replacementGenotype} onChange={(event) => setReplacementGenotype(event.target.value)} placeholder="Identificação do substituto" /></label>}<label>Descrição<textarea disabled={!isEditing} value={issueNote} onChange={(event) => setIssueNote(event.target.value)} placeholder="Descreva o que ocorreu nesta parcela" /></label>{isEditing && <div className="layout-issue-actions"><button onClick={clearIssue} disabled={!selectedPlot || !plotIssueFor(plotIssues, selectedPlot)}>Remover</button><button className="layout-action-button" onClick={saveIssue} disabled={!issueNote.trim()}>Salvar ocorrência</button></div>}</> : <small className="layout-help">Clique em uma parcela do mapa para selecioná-la e registrar uma observação ou alerta.</small>}{plots.filter((plot) => Boolean(plotIssueFor(plotIssues, plot))).length > 0 && <div className="layout-issue-count"><b>{Object.keys(plotIssues).length}</b> parcelas com ocorrências registradas e vinculadas à qualidade</div>}</div>
           <div className="layout-control"><h3>Camada e identificação</h3><div className="segmented layout-map-options"><button disabled={!isEditing} className={mapStyle === 'satellite' ? 'active' : ''} onClick={() => setAndDirty(() => setMapStyle('satellite'))}>Esri</button><button disabled={!isEditing} className={mapStyle === 'google' ? 'active' : ''} onClick={() => setAndDirty(() => setMapStyle('google'))}>Google Earth</button><button disabled={!isEditing} className={mapStyle === 'street' ? 'active' : ''} onClick={() => setAndDirty(() => setMapStyle('street'))}>Mapa</button></div><label className="layout-check"><input type="checkbox" disabled={!isEditing} checked={showPlotIds} onChange={(event) => setAndDirty(() => setShowPlotIds(event.target.checked))} />Exibir PlotID nas parcelas</label><small className="layout-help">O nome do ensaio permanece sempre identificado em sua primeira parcela.</small></div>
           <div className="layout-control"><h3>Ensaios no croqui</h3><div className="layout-legend editable">{trialIds.map((id) => <span key={id}><input type="checkbox" disabled={!isEditing} checked={trialVisibility[id] !== false} onChange={(event) => setAndDirty(() => setTrialVisibility({ ...trialVisibility, [id]: event.target.checked }))} aria-label={`Exibir ${trialName(id)}`} /><i style={{ background: colors[id] }} /><input type="color" disabled={!isEditing || id === 'PULV' || id === 'LNX' || id === 'UNASSIGNED'} value={colors[id]} onChange={(event) => changeAllocationColor(id, event.target.value)} aria-label={`Cor do ensaio ${trialName(id)}`} title="Alterar cor do ensaio" /><b>{id}</b><input type="text" disabled={!isEditing} value={trialLabels[id] ?? trials.find((trial) => trial.id === id)?.name ?? (id === 'PULV' ? 'Pista Pulverização' : '')} placeholder={`Nome do ensaio ${id}`} onChange={(event) => renameAllocation(id, event.target.value)} /></span>)}</div></div>
           <button className="primary-button wide" onClick={exportGeoJson}>↓ Exportar GeoJSON</button>
@@ -486,7 +571,7 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
           <div className="layout-zoom-indicator">Zoom {mapZoom.toFixed(2)} / 24 · {savedLayouts.length - (savedSnapshot ? 1 : 0)} mapa(s) já alocado(s)</div><div className="layout-map-hint">{selectedPlot ? `Parcela ${selectedPlot.plotId} selecionada. Use o painel para registrar a ocorrência.` : isEditing ? 'Os mapas translúcidos já estão alocados. Posicione o novo mapa sem sobreposição.' : 'Clique em uma parcela para consultar seus dados e ocorrências.'}</div>
         </div>
       </div>
-      <footer className="layout-save-toolbar"><div role={importError ? 'alert' : 'status'}>{importError || (storageInitializing ? 'Carregando mapas salvos neste navegador…' : movePending ? 'Confirme ou cancele a prévia de posição antes de salvar.' : isSaving ? 'Salvando mapa e planejamento…' : dirty ? 'Alterações ainda não salvas' : savedAt ? 'Mapa salvo neste navegador' : 'Carregue o Excel, nomeie os ensaios e posicione o croqui.')}</div>{!readOnly && <div className="layout-save-actions"><button type="button" disabled={isSaving} onClick={() => { if (isEditing) { if (!dirty || window.confirm('Descartar as alterações deste mapa?')) restore(savedSnapshot); } else setIsEditing(true); }}>{isEditing ? 'Cancelar alterações' : 'Editar mapa'}</button><button type="button" className="layout-save" disabled={!isEditing || importing || isSaving || movePending || storageInitializing} onClick={() => void saveLayout(true)}>Salvar e carregar outro</button><button type="button" className="layout-save" disabled={!isEditing || importing || isSaving || movePending || storageInitializing} onClick={() => void saveLayout()}>Salvar mapa</button></div>}</footer>
+      <footer className="layout-save-toolbar"><div role={importError ? 'alert' : 'status'}>{importError || (storageInitializing ? 'Carregando mapas salvos neste navegador…' : movePending ? 'Confirme ou cancele a prévia de posição antes de salvar.' : isSaving ? 'Salvando mapa e planejamento…' : importStatus || (dirty ? 'Alterações ainda não salvas' : savedAt ? 'Mapa salvo neste navegador' : 'Dê um nome ao ensaio, carregue a grade e posicione o croqui.'))}</div>{!readOnly && <div className="layout-save-actions"><button type="button" disabled={isSaving} onClick={() => { if (isEditing) { if (!dirty || window.confirm('Descartar as alterações deste mapa?')) restore(savedSnapshot); } else setIsEditing(true); }}>{isEditing ? 'Cancelar alterações' : 'Editar mapa'}</button><button type="button" className="layout-save" disabled={!isEditing || importing || isSaving || movePending || storageInitializing} onClick={() => void saveLayout(true)}>Salvar e carregar outro</button><button type="button" className="layout-save" disabled={!isEditing || importing || isSaving || movePending || storageInitializing} onClick={() => void saveLayout()}>Salvar mapa</button></div>}</footer>
     </section>
   </div>;
 }
