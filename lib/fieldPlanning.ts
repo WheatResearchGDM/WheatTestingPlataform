@@ -2,6 +2,8 @@ import { plotIssueFor } from './plotIdentity';
 import type { LayoutFinalization } from '../domain/layout';
 import type { ActivityTemplate, HarvestSnapshot, MacroGroup, PlannedActivity, Trial } from '../domain/types';
 import { addDays } from './dates';
+import { phenologyActivityOffset, phaseDay } from './phenology';
+import { trialIssuesFor } from './mapOccurrences';
 
 export function buildFieldPlanning(payload: LayoutFinalization, current: HarvestSnapshot, templates: ActivityTemplate[], context: { program: 'U' | 'K' | 'X'; rha: string; harvestName: string }): HarvestSnapshot {
   if (!payload.allocations.length) throw new Error('Defina pelo menos um ensaio antes de salvar.');
@@ -17,14 +19,17 @@ export function buildFieldPlanning(payload: LayoutFinalization, current: Harvest
     if (!parcelsByAllocation.has(id)) parcelsByAllocation.set(id, []);
     parcelsByAllocation.get(id)!.push(plot);
   }
+  const trialIssues = trialIssuesFor(payload.trialHistory);
   const impactKinds = new Set(['Linha entupida', 'Falha de semeadura', 'Passada de pulverizador', 'Fitotoxidez', 'Parcela perdida']);
+  const harvestOffset = phaseDay(payload.phenologyProfile, 'Maturidade') ?? phaseDay(payload.phenologyProfile, 'Colheita') ?? 120;
   const newTrials: Trial[] = payload.allocations.map((allocation) => {
     const id = `${allocation.id}-${payload.location.id}-${payload.mapId}`;
-    const previous = previousTrials.find((trial) => trial.name === allocation.name) ?? previousTrials.find((trial) => trial.id === id);
+    const previous = previousTrials.find((trial) => trial.id === id) ?? previousTrials.find((trial) => trial.name === allocation.name);
     const parcels = parcelsByAllocation.get(allocation.id) ?? [];
-    const affectedPlots = parcels.filter((plot) => impactKinds.has(plotIssueFor(payload.plotIssues, plot)?.kind ?? '')).map((plot) => plot.plotId);
-    const lostPlots = parcels.filter((plot) => plotIssueFor(payload.plotIssues, plot)?.kind === 'Parcela perdida').map((plot) => plot.plotId);
-    return { ...previous, id: previous?.id ?? id, name: allocation.name, type: group, subtype: payload.areaType, areaCategory: payload.areaType, mapId: payload.mapId, year: Number(payload.plannedSowingDate.slice(0, 4)), cycle: context.harvestName, locationId: payload.location.id, plots: parcels.length, sowing: payload.plannedSowingDate, harvest: addDays(payload.plannedSowingDate, 120), owner: previous?.owner ?? 'Wheat Team', rawStatus: previous?.rawStatus ?? 'Planejado', priority: previous?.priority ?? 'Normal', notes: previous?.notes ?? `Criado pelo ${payload.mapName}`, place: payload.location.name, city, status: previous?.status ?? 'Planejado', progress: previous?.progress ?? 0, next: previous?.next ?? 'Semeadura', nextDate: previous?.nextDate ?? payload.plannedSowingDate, date: payload.plannedSowingDate, fieldName: payload.mapName, issueCount: affectedPlots.length, affectedPlots, lostPlots, layoutPenalty: Math.min(40, Math.max(0, Math.round((affectedPlots.length / Math.max(1, parcels.length) - .1) * 50))) };
+    const activeIssue = (plot: typeof parcels[number]) => plotIssueFor(payload.plotIssues, plot, trialIssues.get(allocation.id));
+    const affectedPlots = parcels.filter((plot) => impactKinds.has(activeIssue(plot)?.kind ?? '')).map((plot) => plot.plotId);
+    const lostPlots = parcels.filter((plot) => activeIssue(plot)?.kind === 'Parcela perdida').map((plot) => plot.plotId);
+    return { ...previous, id: previous?.id ?? id, name: allocation.name, type: group, subtype: payload.areaType, areaCategory: payload.areaType, mapId: payload.mapId, year: Number(payload.plannedSowingDate.slice(0, 4)), cycle: context.harvestName, locationId: payload.location.id, plots: parcels.length, sowing: payload.plannedSowingDate, harvest: addDays(payload.plannedSowingDate, harvestOffset), owner: previous?.owner ?? 'Wheat Team', rawStatus: previous?.rawStatus ?? 'Planejado', priority: previous?.priority ?? 'Normal', notes: previous?.notes ?? `Criado pelo ${payload.mapName}`, place: payload.location.name, city, status: previous?.status ?? 'Planejado', progress: previous?.progress ?? 0, next: previous?.next ?? 'Semeadura', nextDate: previous?.nextDate ?? payload.plannedSowingDate, date: payload.plannedSowingDate, fieldName: payload.mapName, issueCount: affectedPlots.length, affectedPlots, lostPlots, layoutPenalty: Math.min(40, Math.max(0, Math.round((affectedPlots.length / Math.max(1, parcels.length) - .1) * 50))) };
   });
   if (new Set(newTrials.map((trial) => trial.id)).size !== newTrials.length) throw new Error('A edição criaria dois ensaios com a mesma identificação. Confira os nomes e intervalos.');
   const retainedIds = new Set(newTrials.map((trial) => trial.id));
@@ -36,7 +41,7 @@ export function buildFieldPlanning(payload: LayoutFinalization, current: Harvest
   const newPlans: PlannedActivity[] = selectedTemplates.map((template) => {
     const id = `${payload.location.id}-${payload.mapId}-${template.id}`;
     const previous = current.schedule.find((plan) => plan.id === id);
-    const date = addDays(payload.plannedSowingDate, template.offset);
+    const date = addDays(payload.plannedSowingDate, phenologyActivityOffset(payload.phenologyProfile, template.stage, template.offset));
     // Keep activities attached to a protected trial; a map edit must not migrate their history.
     if (previous && protectedIds.has(previous.trialId)) return { ...previous, areaCategory: payload.areaType };
     // A map edit never reopens completed operations or changes their dates.

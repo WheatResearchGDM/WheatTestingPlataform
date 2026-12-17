@@ -79,3 +79,21 @@
 .list-layout-body table { display:table; width:100%; border-collapse:collapse; }
 .list-layout-body th,.list-layout-body td { border:1px solid var(--ui-border); padding:6px; white-space:nowrap; }
 @media (max-width:760px) { .layout-save-toolbar { padding:10px; gap:8px; }.layout-save-actions { width:100%; }.layout-save-actions button { flex:1; font-size:12px; padding:8px; }.layout-save-toolbar>[role] { font-size:12px; }.list-layout-dialog>footer { padding:12px; flex-wrap:wrap; }.list-layout-dialog>footer button { width:100%; } }
+
+.layout-flow-step { display:block; }
+.layout-flow-step>summary { cursor:pointer; padding:6px 0; color:var(--ui-text); font-size:14px; font-weight:700; }
+.layout-flow-step[open]>summary { margin-bottom:10px; border-bottom:1px solid var(--ui-border); padding-bottom:10px; }
+.layout-flow-body { display:grid; gap:10px; min-width:0; }
+.layout-flow-body>.layout-control { margin:0; }
+.layout-phenology-dates { display:grid; gap:5px; margin:8px 0 0; font-size:12px; }
+.layout-phenology-dates>div { display:flex; justify-content:space-between; gap:10px; }
+.layout-phenology-dates dd { margin:0; }
+.phenology-workspace { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); gap:24px; padding:clamp(14px,3vw,28px); }
+.phenology-form { display:grid; gap:12px; align-content:start; min-width:0; }
+.phenology-form label { display:grid; gap:5px; min-width:0; font-size:13px; font-weight:600; }
+.phenology-form input,.phenology-form select { min-width:0; width:100%; min-height:38px; padding:6px 9px; border:1px solid var(--ui-border); border-radius:8px; background:var(--ui-surface); color:var(--ui-text); font:inherit; }
+.phenology-fields,.phenology-phase { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; align-items:end; }
+.phenology-phase { grid-template-columns:minmax(0,1.5fr) minmax(90px,1fr) auto; }
+.phenology-table { width:100%; border-collapse:collapse; font-size:13px; text-align:left; }
+.phenology-table th,.phenology-table td { padding:8px 4px; border-bottom:1px solid var(--ui-border); }
+@media (max-width:760px) { .phenology-workspace { grid-template-columns:minmax(0,1fr); } }

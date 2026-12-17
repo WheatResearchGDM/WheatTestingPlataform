@@ -85,11 +85,11 @@ export async function writeMapCatalog(harvestId: string, locationId: string, val
 }
 
 /** LocalStorage keeps only small metadata so other synchronous screens remain compatible. */
-export function mapCatalogIndex<T extends { plots?: unknown; plotHistory?: unknown; plotIssues?: unknown }>(layouts: T[]): Array<Omit<T, 'plots' | 'plotHistory' | 'plotIssues'> & { plots: null }> {
+export function mapCatalogIndex<T extends { plots?: unknown; plotHistory?: unknown; plotIssues?: unknown; trialHistory?: unknown }>(layouts: T[]): Array<Omit<T, 'plots' | 'plotHistory' | 'plotIssues' | 'trialHistory'> & { plots: null }> {
   return layouts.map((layout) => {
-    const { plots: _plots, plotHistory: _history, plotIssues: _issues, ...metadata } = layout;
+    const { plots: _plots, plotHistory: _history, plotIssues: _issues, trialHistory: _trialHistory, ...metadata } = layout;
     return { ...metadata, plots: null };
-  }) as Array<Omit<T, 'plots' | 'plotHistory' | 'plotIssues'> & { plots: null }>;
+  }) as Array<Omit<T, 'plots' | 'plotHistory' | 'plotIssues' | 'trialHistory'> & { plots: null }>;
 }
 
 export async function getLocationMapUsage(locationId: string): Promise<{ usedBytes: number; limitBytes: number }> {
