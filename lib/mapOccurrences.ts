@@ -62,10 +62,12 @@ export async function downloadOccurrenceWorkbook(snapshot: LayoutSnapshot) {
   ];
   for (const { name, headers, rows } of exportSheets) {
     const sheet = workbook.addWorksheet(name, { views: [{ state: 'frozen', ySplit: 1 }] });
-    sheet.addRow(headers);
-    sheet.addRows(rows);
+    sheet.columns = headers.map((header) => ({ header, width: header === 'Descrição' ? 52 : Math.max(13, header.length + 4) }));
+    rows.forEach((values, index) => {
+      const row = sheet.getRow(index + 2);
+      values.forEach((value, column) => { row.getCell(column + 1).value = value; });
+    });
     sheet.getRow(1).font = { bold: true };
-    sheet.columns.forEach((column, index) => { column.width = headers[index] === 'Descrição' ? 52 : Math.max(13, headers[index].length + 4); });
     sheet.autoFilter = { from: 'A1', to: { row: 1, column: headers.length } };
   }
   const buffer = await workbook.xlsx.writeBuffer();

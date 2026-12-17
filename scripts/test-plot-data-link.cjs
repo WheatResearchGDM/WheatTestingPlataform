@@ -42,3 +42,38 @@ assert.notEqual(phenologyActivityOffset(south, 'Espigamento', 70), phenologyActi
 assert.equal(phenologyActivityOffset(parana, 'Espigamento', 65), 71, 'relative activity offset is preserved');
 assert.equal(phenologyCalendar('2026-06-01', south)[1].date, '2026-06-08');
 console.log('Scoped reports, regional calendars, and map revisions passed.');
+
+async function roundTripExcel() {
+  const { Workbook } = require('exceljs');
+  const source = new Workbook();
+  source.addWorksheet('Controle').addRows([['PlotID', 'Ensaio', 'Genótipo'], ['001', 'B', 'GEN B'], ['001', '', 'Ambíguo']]);
+  let reply;
+  const worker = { postMessage(message) { reply = message; } };
+  require('./load-typescript.cjs')({ globalThis: worker, setTimeout })('workers/plotSpreadsheet.worker.ts');
+  await worker.onmessage({ data: { buffer: await source.xlsx.writeBuffer(), fileName: 'controle.xlsx',
+    targets: fieldPlots.map((plot) => ({ ...plot, key: 'cell:' + plot.row + ':' + plot.col, trialAliases: [plot.trialId] })) } });
+  assert.equal(reply.type, 'complete');
+  assert.equal(reply.ambiguousRows, 1);
+  assert.equal(reply.records['cell:2:1']['Genótipo'], 'GEN B');
+  assert.equal(reply.records['cell:1:1'], undefined);
+
+  let blob;
+  const browser = {
+    Blob,
+    URL: { createObjectURL(value) { blob = value; return 'blob:ocorrencias'; }, revokeObjectURL() {} },
+    document: { createElement() { return { click() {} }; } },
+    setTimeout(callback) { callback(); },
+  };
+  const { downloadOccurrenceWorkbook } = require('./load-typescript.cjs')(browser)('lib/mapOccurrences.ts');
+  await downloadOccurrenceWorkbook({ plots: fieldPlots, trialHistory: { A: [event] }, fileName: 'Croqui', savedAt: '' });
+  const exported = new Workbook();
+  await exported.xlsx.load(await blob.arrayBuffer());
+  const plots = exported.getWorksheet('Por parcela');
+  assert.equal(plots.getCell('B2').value, '001');
+  assert.equal(plots.getCell('F2').value, 'Sim');
+  assert.equal(plots.getCell('F3').value, 'Sim');
+  assert.equal(plots.getCell('F4').value, 'Sem registro');
+  assert.equal(exported.getWorksheet('Histórico').getCell('A2').value, 'Ensaio');
+  console.log('Excel import and occurrence workbook round-trip passed.');
+}
+roundTripExcel().catch((error) => { console.error(error); process.exitCode = 1; });
