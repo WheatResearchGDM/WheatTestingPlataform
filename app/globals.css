@@ -965,6 +965,7 @@ button,input,select,textarea { font-family:Calibri,"Segoe UI",Arial,sans-serif; 
 }
 
 .area-activity-workspace { display:grid; grid-template-columns:minmax(0, 1fr) minmax(270px, .65fr); gap:16px; align-items:start; }
+.area-activity-workspace:not(:has(> form)) { grid-template-columns:1fr; }
 .area-activity-folders, .history-table-panel { min-width:0; padding:18px; }
 .area-activity-folder { margin-top:8px; border:1px solid var(--line); background:#f7f9f5; border-radius:8px; padding:8px 12px; }
 .area-activity-folder > summary, .area-activity-stream > summary { cursor:pointer; font-weight:700; }

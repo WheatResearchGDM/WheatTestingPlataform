@@ -53,8 +53,9 @@ for (const [rha, heading, maturity] of [['I', 86, 148], ['II', 76, 137], ['III',
   assert.equal(current.phases.at(-1).day, maturity);
 }
 const soy = { id: 'soja-4', crop: 'Soja', region: 'RHA IV', phases: [{ name: 'Semeadura', day: 0 }] };
-assert.equal(profileForRha([...profiles, soy], 'RHA_4', soy.id).id, soy.id);
-assert.equal(profileForRha([...profiles, soy], 'RHA III', soy.id).region, 'RHA III');
+assert.equal(profileForRha([soy, ...profiles], 'RHA_4').crop, 'Trigo');
+assert.equal(profileForRha([soy, ...profiles], 'RHA III').region, 'RHA III');
+assert.equal(profileForRha([soy, ...profiles], 'Paraná'), undefined);
 assert.notEqual(phenologyActivityOffset(south, 'Espigamento', 70), phenologyActivityOffset(cerrado, 'Espigamento', 70));
 assert.equal(phenologyActivityOffset(parana, 'Espigamento', 65), 71, 'relative activity offset is preserved');
 assert.equal(phenologyCalendar('2026-06-01', south)[1].date, '2026-06-08');
