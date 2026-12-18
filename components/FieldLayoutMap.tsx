@@ -7,6 +7,7 @@ import { MapContainer, Marker, Polygon, TileLayer, Tooltip, useMap, useMapEvents
 import type { LayoutPlot, MapStyle, TrialAllocation, IssueKind, PlotIssue, PlotHistoryEntry, LayoutSettings, AreaMetadata, LayoutSnapshot, LayoutFinalization } from '../domain/layout';
 export type { LayoutPlot, LayoutFinalization, PlotIssue, TrialAllocation } from '../domain/layout';
 import LayoutMovePreview from './LayoutMovePreview';
+import PlotCanvasLayer from './PlotCanvasLayer';
 import { parsePlantingSheet } from '../lib/plantingImport';
 import { projectLayoutPlots, trialSilhouettes } from '../lib/layoutGeometry';
 import PlotDataCard from './PlotDataCard';
@@ -212,7 +213,9 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
   const duplicateKey = duplicateIds.join('|');
   const [ignoreDuplicates, setIgnoreDuplicates] = useState(false);
   useEffect(() => { setIgnoreDuplicates(false); }, [duplicateKey, fileName]);
-  const trialIds = [...new Set(plots.map((plot) => plot.trialId))];
+  const trialIds = useMemo(() => [...new Set(plots.map((plot) => plot.trialId))], [plots]);
+  const largeMap = plots.length > 4000;
+  const plotOptions = useMemo(() => [...new Set(plots.slice(0, 1500).map((plot) => plot.plotId))], [plots]);
   const colors = Object.fromEntries(trialIds.map((id, index) => { const allocation = allocations.find((item) => item.id === id); const trial = trials.find((item) => item.id === id); const name = allocation?.name ?? trialLabels[id] ?? trial?.name ?? ''; return [id, id === 'PULV' ? '#212121' : id === 'LNX' ? '#d7b229' : id === 'UNASSIGNED' ? '#8f9992' : allocation?.color ?? defaultTrialMapColor({ name, type: trial?.type }) ?? palette[index % palette.length]]; }));
   const trialName = (id: string) => id === 'UNASSIGNED' || id === categoryAllocationId ? defaultTrialName : trialLabels[id]?.trim() || trials.find((trial) => trial.id === id)?.name || (id === 'PULV' ? 'Pista Pulverização' : id === 'UNASSIGNED' ? 'Parcelas sem ensaio' : `Ensaio ${id}`);
 
@@ -224,8 +227,10 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
   const otherMapPolygons = useMemo(() => savedLayouts.filter((snapshot) => snapshot.metadata?.mapId !== activeMapId).flatMap((snapshot) => {
     const source = snapshot.plots ?? []; const settings = { ...defaults, ...(snapshot.settings ?? {}) }; if (!source.length) return [];
     const project = projectLayoutPlots(source, settings, settings.center);
-    return source.map((plot) => ({ ...project(plot), mapId: snapshot.metadata?.mapId ?? '',
-      mapName: snapshot.metadata?.mapName ?? 'Mapa cadastrado', areaType: snapshot.metadata?.areaType ?? 'Área' }));
+    return trialSilhouettes(source.map(project)).filter((shape) => shape.positions.length >= 3).map((shape) => ({
+      ...shape, mapId: snapshot.metadata?.mapId ?? '', mapName: snapshot.metadata?.mapName ?? 'Mapa cadastrado',
+      areaType: snapshot.metadata?.areaType ?? 'Área',
+    }));
   }), [savedLayouts, activeMapId]);
 
   const firstPlotByTrial = useMemo(() => {
@@ -233,6 +238,12 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
     plots.filter((plot) => !isUtilityPlot(plot) && plot.trialId !== 'UNASSIGNED').forEach((plot) => { const current = first[plot.trialId]; if (!current || plot.row < current.row || (plot.row === current.row && plot.col < current.col)) first[plot.trialId] = plot; });
     return first;
   }, [plots]);
+
+  const largeMapLabels = useMemo(() => {
+    if (!largeMap) return [];
+    const project = projectLayoutPlots(plots, { plotLength, plotWidth, gapLength, gapWidth, rotation, flipX, flipY }, center);
+    return Object.entries(firstPlotByTrial).map(([id, plot]) => ({ id, position: project(plot).positions[0] }));
+  }, [largeMap, firstPlotByTrial, plots, plotLength, plotWidth, gapLength, gapWidth, rotation, flipX, flipY, center]);
 
   const brokenSequencePlotIds = useMemo(() => {
     const broken = new Set<string>();
@@ -284,7 +295,8 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
       if (!sheets.length) throw new Error('A planilha não possui abas visíveis.');
       workbookRef.current = workbook; setSheetNames(sheets.map((sheet) => sheet.name));
       // Prefer a populated sheet, while keeping every visible sheet available to the user.
-      const first = sheets.find((sheet) => sheet.actualRowCount > 0) ?? sheets[0];
+      const first = sheets.find((sheet) => sheet.name === 'Croqui de campo' && sheet.actualRowCount > 0) ??
+        sheets.find((sheet) => sheet.actualRowCount > 0) ?? sheets[0];
       applyWorksheet(workbook, first.name, file.name);
     } catch (error) {
       if (request === importRequest.current && mapId === activeMapRef.current) {
@@ -479,7 +491,7 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
   const selectedPlot = plots.find((plot) => plotCellKey(plot) === selectedPlotId);
 
   const trialNamesKey = trials.map((trial) => trial.id + ':' + trial.name).join('|');
-  const parcelLayer = useMemo(() => polygons.filter(({ plot }) => trialVisibility[plot.trialId] !== false).map(({ plot, positions, plotCenter }) => { const issue = plotIssueFor(plotIssues, plot, inheritedIssues.get(plot.allocationId ?? plot.trialId)); const selected = selectedPlotId === plotCellKey(plot); const sequenceBreak = isEditing && brokenSequencePlotIds.has(plot.plotId); const showMapLabel = !isUtilityPlot(plot); return <Fragment key={`${plot.plotId}-${plot.row}-${plot.col}`}><Polygon positions={positions} eventHandlers={{ click: () => selectPlot(plotCellKey(plot)) }} pathOptions={{ color: selected ? '#00d4ff' : issue ? issueColor(issue) : '#ffffff', weight: selected ? 3.5 : issue ? 2.4 : .7, fillColor: colors[plot.trialId] ?? '#4d885e', fillOpacity: selected ? .9 : .7 }}><Tooltip sticky><b>PlotID / Trat {plot.plotId}</b>{sequenceBreak && <><br /><strong style={{ color: '#c6382f' }}>Quebra de sequência</strong></>}<br />Ensaio: {trialName(plot.trialId)}<br />Linha {plot.row} · Coluna {plot.col}<br />Genótipo: {plot.genotype || 'não informado'}{plot.genealogy && <><br />Genealogia: {plot.genealogy}</>}{issue && <><br /><strong style={{ color: issueColor(issue) }}>{issue.kind}</strong><br />{issue.note}{issue.replacementGenotype && <><br />Novo genótipo: {issue.replacementGenotype}</>}</>}</Tooltip></Polygon>{showMapLabel && showPlotIds && mapZoom >= 18 && <Marker position={plotCenter} interactive={false} zIndexOffset={sequenceBreak ? 1200 : 0} icon={divIcon({ className:`layout-plot-id-icon${sequenceBreak ? ' sequence-break' : ''}`, html:`<span>${escapeHtml(plot.plotId)}</span>`, iconSize:[54,18], iconAnchor:[27,9] })} />}{issue && <Marker position={plotCenter} interactive={false} zIndexOffset={900} icon={divIcon({ className:`layout-issue-icon ${issue.kind === 'Observação' ? 'note' : 'alert'}`, html:'<span>!</span>', iconSize:[20,20], iconAnchor:[-8,10] })} />}{showMapLabel && firstPlotByTrial[plot.trialId]?.row === plot.row && firstPlotByTrial[plot.trialId]?.col === plot.col && <Marker position={positions[0]} interactive={false} zIndexOffset={1000} icon={divIcon({ className:'layout-trial-start-icon', html:`<span>${escapeHtml(trialName(plot.trialId))}</span>`, iconSize:[140,26], iconAnchor:[0,26] })} />}</Fragment>; }), [polygons, plotIssues, inheritedIssues, selectedPlotId, isEditing, brokenSequencePlotIds, showPlotIds, mapZoom, trialVisibility, allocations, trialLabels, trialNamesKey, defaultTrialName]);
+  const parcelLayer = useMemo(() => largeMap ? null : polygons.filter(({ plot }) => trialVisibility[plot.trialId] !== false).map(({ plot, positions, plotCenter }) => { const issue = plotIssueFor(plotIssues, plot, inheritedIssues.get(plot.allocationId ?? plot.trialId)); const selected = selectedPlotId === plotCellKey(plot); const sequenceBreak = isEditing && brokenSequencePlotIds.has(plot.plotId); const showMapLabel = !isUtilityPlot(plot); return <Fragment key={`${plot.plotId}-${plot.row}-${plot.col}`}><Polygon positions={positions} eventHandlers={{ click: () => selectPlot(plotCellKey(plot)) }} pathOptions={{ color: selected ? '#00d4ff' : issue ? issueColor(issue) : '#ffffff', weight: selected ? 3.5 : issue ? 2.4 : .7, fillColor: colors[plot.trialId] ?? '#4d885e', fillOpacity: selected ? .9 : .7 }}><Tooltip sticky><b>PlotID / Trat {plot.plotId}</b>{sequenceBreak && <><br /><strong style={{ color: '#c6382f' }}>Quebra de sequência</strong></>}<br />Ensaio: {trialName(plot.trialId)}<br />Linha {plot.row} · Coluna {plot.col}<br />Genótipo: {plot.genotype || 'não informado'}{plot.genealogy && <><br />Genealogia: {plot.genealogy}</>}{issue && <><br /><strong style={{ color: issueColor(issue) }}>{issue.kind}</strong><br />{issue.note}{issue.replacementGenotype && <><br />Novo genótipo: {issue.replacementGenotype}</>}</>}</Tooltip></Polygon>{showMapLabel && showPlotIds && mapZoom >= 18 && <Marker position={plotCenter} interactive={false} zIndexOffset={sequenceBreak ? 1200 : 0} icon={divIcon({ className:`layout-plot-id-icon${sequenceBreak ? ' sequence-break' : ''}`, html:`<span>${escapeHtml(plot.plotId)}</span>`, iconSize:[54,18], iconAnchor:[27,9] })} />}{issue && <Marker position={plotCenter} interactive={false} zIndexOffset={900} icon={divIcon({ className:`layout-issue-icon ${issue.kind === 'Observação' ? 'note' : 'alert'}`, html:'<span>!</span>', iconSize:[20,20], iconAnchor:[-8,10] })} />}{showMapLabel && firstPlotByTrial[plot.trialId]?.row === plot.row && firstPlotByTrial[plot.trialId]?.col === plot.col && <Marker position={positions[0]} interactive={false} zIndexOffset={1000} icon={divIcon({ className:'layout-trial-start-icon', html:`<span>${escapeHtml(trialName(plot.trialId))}</span>`, iconSize:[140,26], iconAnchor:[0,26] })} />}</Fragment>; }), [largeMap, polygons, plotIssues, inheritedIssues, selectedPlotId, isEditing, brokenSequencePlotIds, showPlotIds, mapZoom, trialVisibility, allocations, trialLabels, trialNamesKey, defaultTrialName]);
 
   return <div className="layout-modal" role="dialog" aria-modal="true" aria-label={`Croqui de ${location.name}`}>
     <button type="button" className="layout-backdrop" onClick={requestClose} aria-label="Fechar janela do croqui" />
@@ -572,7 +584,7 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
             setFitBoundsToken((value) => value + 1);
           }} />}
           {savedAt && <div className="layout-linked"><span>✓ CROQUI VINCULADO</span><b>{location.name}</b><small>{harvestId} · salvo em {new Date(savedAt).toLocaleString('pt-BR')}</small></div>}
-          <datalist id={`plot-options-${location.id}`}>{[...new Set(plots.map((plot) => plot.plotId))].map((plotId) => <option key={plotId} value={plotId} />)}</datalist>
+          <datalist id={`plot-options-${location.id}`}>{plotOptions.map((plotId) => <option key={plotId} value={plotId} />)}</datalist>
           <div className="layout-control"><h3>Camada e identificação</h3><div className="segmented layout-map-options"><button disabled={!isEditing} className={mapStyle === 'satellite' ? 'active' : ''} onClick={() => setAndDirty(() => setMapStyle('satellite'))}>Esri</button><button disabled={!isEditing} className={mapStyle === 'google' ? 'active' : ''} onClick={() => setAndDirty(() => setMapStyle('google'))}>Google Earth</button><button disabled={!isEditing} className={mapStyle === 'street' ? 'active' : ''} onClick={() => setAndDirty(() => setMapStyle('street'))}>Mapa</button></div><label className="layout-check"><input type="checkbox" disabled={!isEditing} checked={showPlotIds} onChange={(event) => setAndDirty(() => setShowPlotIds(event.target.checked))} />Exibir PlotID nas parcelas</label><small className="layout-help">O nome do ensaio permanece sempre identificado em sua primeira parcela.</small></div>
           <div className="layout-control"><h3>Ensaios no croqui</h3><div className="layout-legend editable">{trialIds.map((id) => <span key={id}><input type="checkbox" disabled={!isEditing} checked={trialVisibility[id] !== false} onChange={(event) => setAndDirty(() => setTrialVisibility({ ...trialVisibility, [id]: event.target.checked }))} aria-label={`Exibir ${trialName(id)}`} /><i style={{ background: colors[id] }} /><input type="color" disabled={!isEditing || id === 'PULV' || id === 'LNX' || id === 'UNASSIGNED'} value={colors[id]} onChange={(event) => changeAllocationColor(id, event.target.value)} aria-label={`Cor do ensaio ${trialName(id)}`} title="Alterar cor do ensaio" /><b>{id}</b><input type="text" disabled={!isEditing} value={trialLabels[id] ?? trials.find((trial) => trial.id === id)?.name ?? (id === 'PULV' ? 'Pista Pulverização' : '')} placeholder={`Nome do ensaio ${id}`} onChange={(event) => renameAllocation(id, event.target.value)} /></span>)}</div></div>
           <button className="primary-button wide" onClick={exportGeoJson}>↓ Exportar GeoJSON</button>
@@ -587,9 +599,11 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
             {mapStyle === 'satellite' && <TileLayer attribution="Tiles &copy; Esri" maxNativeZoom={19} maxZoom={24} url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}" />}
             {mapStyle === 'google' && <TileLayer attribution="Google" maxNativeZoom={22} maxZoom={24} url="https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}" />}
             {mapStyle === 'street' && <TileLayer attribution="&copy; OpenStreetMap" maxNativeZoom={19} maxZoom={24} url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />}
-            {otherMapPolygons.map(({ mapId, mapName: otherName, areaType: otherType, plot, positions }) => <Polygon key={`other-${mapId}-${plot.plotId}-${plot.row}-${plot.col}`} positions={positions} pathOptions={{ color:'#426a58', weight:.5, fillColor:'#8ca89a', fillOpacity:.24 }}><Tooltip><b>Mapa já alocado: {otherName}</b><br />{otherType} · PlotID {plot.plotId}</Tooltip></Polygon>)}
+            {otherMapPolygons.map(({ mapId, id, mapName: otherName, areaType: otherType, positions }) => <Polygon key={`other-${mapId}-${id}`} positions={positions} pathOptions={{ color:'#426a58', weight:.5, fillColor:'#8ca89a', fillOpacity:.24 }}><Tooltip><b>Mapa já alocado: {otherName}</b><br />{otherType}</Tooltip></Polygon>)}
             {isEditing && plots.length > 0 && <LayoutMovePreview key={activeMapId} center={center} silhouettes={silhouettes} onPending={setMovePending} onConfirm={(next) => { setCenter(next); setCenterInput(`${next[0].toFixed(6)}, ${next[1].toFixed(6)}`); setDirty(true); }} />}
-            {parcelLayer}
+            {largeMap ? <PlotCanvasLayer plots={plots} settings={{ plotLength, plotWidth, gapLength, gapWidth, rotation, flipX, flipY, showPlotIds, trialVisibility }} center={center} colors={colors} selected={selectedPlotId} onSelect={(plot) => selectPlot(plotCellKey(plot))}
+              issueColor={(plot) => issueColor(plotIssueFor(plotIssues, plot, inheritedIssues.get(plot.allocationId ?? plot.trialId)))} /> : parcelLayer}
+            {largeMap && largeMapLabels.map(({ id, position }) => trialVisibility[id] === false ? null : <Marker key={id} position={position} interactive={false} icon={divIcon({ className: 'layout-trial-start-icon', html: `<span>${escapeHtml(trialName(id))}</span>`, iconSize: [140, 26], iconAnchor: [0, 26] })} />)}
           </MapContainer>
           {selectedPlot && <PlotDataCard plot={selectedPlot} trial={trialName(selectedPlot.trialId)} history={plotHistory[selectedPlotId]} onClose={() => setSelectedPlotId('')} />}
           <div className="layout-zoom-indicator">Zoom {mapZoom.toFixed(2)} / 24 · {savedLayouts.length - (savedSnapshot ? 1 : 0)} mapa(s) já alocado(s)</div><div className="layout-map-hint">{selectedPlot ? `Parcela ${selectedPlot.plotId} selecionada. Use o painel para registrar a ocorrência.` : isEditing ? 'Os mapas translúcidos já estão alocados. Posicione o novo mapa sem sobreposição.' : 'Clique em uma parcela para consultar seus dados e ocorrências.'}</div>

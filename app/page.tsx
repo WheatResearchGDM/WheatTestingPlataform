@@ -14,9 +14,10 @@ import { phaseAtDay, phaseDay, phenologyActivityOffset, profileForRha, readPheno
 import { buildManagementWorkbook, readManagementSheet, spreadsheetDate, unifiedColumns, validateUnifiedSheet } from '../lib/managementSheet';
 import { buildUnifiedImport } from '../lib/unifiedPlanningImport';
 import { downloadFile } from '../lib/fileDownload';
-import { occurrenceRows } from '../lib/mapOccurrences';
-import { plotSpreadsheetInfo } from '../lib/plotSpreadsheetApply';
-import { lastPlotColumn, plotCellKey } from '../lib/plotIdentity';
+import type { LocalEdit } from '../components/MapManagementWorkspace';
+import { meanQuality, summarizeNetwork, trialQuality, type NetworkMetric } from '../lib/networkSummary';
+import { exportNetworkWorkbook } from '../lib/siteWorkbook';
+import { applyManagementEdits, shiftAfterSowing, type ManagementEdits } from '../lib/managementRecords';
 import { normalizeRha, rhaName, rhas } from '../lib/rha';
 import { diseaseOptions, diseaseRecordDetails } from '../lib/diseaseRecord';
 import { readArray, readJson } from '../lib/storage';
@@ -33,7 +34,6 @@ import MobileAgenda from '../components/MobileAgenda';
 import { PhotoCapture, ActivityPhotoGallery } from '../components/ActivityPhotos';
 import { saveActivityPhotos, deleteActivityPhotos } from '../lib/activityPhotos';
 import { deleteLocationMapCatalogs, mapCatalogIndex, readMapCatalog, writeMapCatalog } from '../lib/mapStorage';
-import { getMapFolderId, getMapFolderName } from '../lib/mapFolders';
 import {
   importedUsers,
   sourceSummary,
@@ -77,7 +77,7 @@ const roleScreens: Record<AppRole, Screen[]> = {
   Administrador: ['dashboard','mapa','rotas','clima','ensaios','planejamento','operacional','campo','atividade','historico','usuarios','cadastros','mapas','detalhe'],
   Gestor: ['dashboard','mapa','rotas','clima','ensaios','planejamento','operacional','campo','atividade','historico','cadastros','mapas','detalhe'],
   RA: ['dashboard','mapa','rotas','clima','ensaios','planejamento','operacional','campo','atividade','historico','cadastros','mapas','detalhe'],
-  'Técnico responsável': ['dashboard','mapa','rotas','clima','ensaios','planejamento','operacional','campo','atividade','historico','detalhe'],
+  'Técnico responsável': ['dashboard','mapa','rotas','clima','ensaios','planejamento','operacional','campo','atividade','historico','cadastros','detalhe'],
 };
 function dateParts(iso: string) {
   const date = new Date(`${iso}T12:00:00`);
@@ -108,21 +108,6 @@ function adversePenalty(category: string, quantity: number, manual?: number) {
   const unit = category === 'Parcela perdida' ? 1 : category === 'Linha entupida' ? .3 : category === 'Fitotoxidez' ? 1.5 : category === 'Atraso na aplicação' ? 2 : category === 'Sobredose de N' ? 2.5 : 1;
   return Math.min(100, Math.round(unit * Math.max(1, quantity) * 10) / 10);
 }
-
-function trialQuality(trial: Trial, activities: Activity[]) {
-  const registered = activities.find((activity) => activityAppliesToTrial(activity, trial) && typeof activity.qualityScore === 'number');
-  const baseScore = registered?.qualityScore ?? (trial.priority === 'Crítica' ? 46 : trial.priority === 'Alta' ? 64 : 76);
-  const applicableAlerts = activities.filter((activity) => (activity.trial === trial.id || (activity.locationId === trial.locationId && (activity.scope === 'Local inteiro' || activity.scope === 'Tipo de ensaio' && activity.macroGroup === macroGroupFor(trial)))) && Number(activity.qualityPenalty ?? 0) > 0);
-  const penalty = Math.min(100, applicableAlerts.reduce((sum, activity) => sum + Number(activity.qualityPenalty ?? 0), 0));
-  const score = Math.max(0, Math.round(baseScore - (trial.layoutPenalty ?? 0) - penalty));
-  const label = score >= 85 ? 'Excelente' : score >= 70 ? 'Adequado' : score >= 50 ? 'Atenção' : 'Crítico';
-  const tone = score >= 85 ? 'excellent' : score >= 70 ? 'adequate' : score >= 50 ? 'attention' : 'critical';
-  return { score, label, tone, measured: Boolean(registered), penalty: penalty + (trial.layoutPenalty ?? 0), alerts: applicableAlerts };
-}
-
-
-
-
 
 function qualityTone(score: number): Exclude<NonNullable<NetworkLocation['qualityTone']>, 'neutral'> {
   return score >= 85 ? 'excellent' : score >= 70 ? 'adequate' : score >= 50 ? 'attention' : 'critical';
@@ -183,20 +168,16 @@ function QualityBadge({ trial, activities }: { trial: Trial; activities: Activit
   return <span className={`quality-badge ${quality.tone}`}><i />{quality.label}<b>{quality.score}</b>{!quality.measured && <small>estimada</small>}</span>;
 }
 
-const navItems: { screen: Screen; icon: string; label: string }[] = [
-  { screen: 'dashboard', icon: '⌂', label: 'Visão geral' },
-  { screen: 'mapa', icon: '🗺', label: 'Mapa da rede' },
-  { screen: 'mapas', icon: '▤', label: 'Locais e croquis' },
-  { screen: 'clima', icon: '☁', label: 'Condições climáticas' },
-  { screen: 'ensaios', icon: '🌱', label: 'Ensaios' },
-  { screen: 'planejamento', icon: '▦', label: 'Planejamento' },
-  { screen: 'rotas', icon: '⌖', label: 'Rotas' },
-  { screen: 'operacional', icon: '⚒', label: 'Registro operacional' },
-  { screen: 'campo', icon: '✓', label: 'Registro de campo' },
-  { screen: 'historico', icon: '↺', label: 'Histórico' },
-
-  { screen: 'cadastros', icon: '⚙', label: 'Gerenciamento' },
-  { screen: 'usuarios', icon: '♙', label: 'Usuários' },
+const navItems: { screen: Screen; label: string }[] = [
+  { screen: 'dashboard', label: 'Home' },
+  { screen: 'mapa', label: 'Mapas' },
+  { screen: 'clima', label: 'Clima' },
+  { screen: 'ensaios', label: 'Ensaios' },
+  { screen: 'planejamento', label: 'Planejamento' },
+  { screen: 'rotas', label: 'Rotas' },
+  { screen: 'campo', label: 'Registro de campo' },
+  { screen: 'operacional', label: 'Registro operacional' },
+  { screen: 'cadastros', label: 'Gerenciamento' },
 ];
 
 function Status({ kind, children }: { kind: 'ok' | 'attention' | 'late'; children: React.ReactNode }) {
@@ -258,6 +239,8 @@ export default function Home() {
   }, [phase]);
   const [currentRole, setCurrentRole] = useState<AppRole>(() => typeof window === 'undefined' ? 'Administrador' : (localStorage.getItem('field-wheat-current-role-v1') as AppRole) || 'Administrador');
   const [screen, setScreen] = useState<Screen>('dashboard');
+  const [managementEntry, setManagementEntry] = useState<'catalog' | 'history' | 'users'>('catalog');
+  const [summaryExporting, setSummaryExporting] = useState(false);
   const [registeredTrials, setRegisteredTrials] = useState<Trial[]>(() => {
     if (typeof window === 'undefined') return [];
     try { return JSON.parse(window.localStorage.getItem('field-wheat-trials-clean-v1') ?? '[]'); } catch { return []; }
@@ -413,6 +396,18 @@ export default function Home() {
   const scopedSchedule = schedule.filter((item) => item.locationId ? scopedLocationIds.has(item.locationId) : scopedTrialIds.has(item.trialId));
   const scopedActivities = activities.filter((item) => item.locationId ? scopedLocationIds.has(item.locationId) : scopedTrialIds.has(item.trial));
   const activeProgram = programs.find((program) => program.id === programId);
+  const networkSummary = useMemo(() => summarizeNetwork(locations, allTrials, schedule, activities, locationProgram), [locations, allTrials, schedule, activities]);
+  const activeSummary = programId === 'Brasil' ? networkSummary.country : networkSummary.programs.find((item) => item.id === programId);
+  const canManage = currentRole !== 'Técnico responsável';
+  const isCatalog = screen === 'cadastros' && canManage;
+
+  async function exportSummary(program?: string) {
+    if (summaryExporting) return;
+    setSummaryExporting(true);
+    try { await exportNetworkWorkbook(networkSummary, activeHarvest?.name ?? 'Safra', program); }
+    catch (error) { setToast(error instanceof Error ? error.message : 'Não foi possível exportar o resumo.'); }
+    finally { setSummaryExporting(false); }
+  }
   function assignLocationProgram(locationId: string, program: 'U' | 'K' | 'X') {
     const nextLocations = locations.map((location) => ({ ...location, program: location.id === locationId ? program : locationProgram(location) }));
     setLocations(nextLocations);
@@ -424,7 +419,12 @@ export default function Home() {
     touchHarvest(updatedAt);
   }
   const selectProgram = (id: string) => { setProgramId(id); if (screen === 'detalhe') setScreen('ensaios'); setSelectedPlan(null); setViewContext({}); setSelectedTrial(allTrials.find((trial) => locations.some((location) => location.id === trial.locationId && locationProgram(location) === id)) ?? blankTrial); };
-  const go = (next: Screen) => { if (programId === 'Brasil' && !['dashboard','usuarios'].includes(next)) { setToast('Abra um programa para acessar o acompanhamento operacional.'); return; } setScreen(next); setMenuOpen(false); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  const go = (next: Screen) => {
+    const destination = ['historico', 'usuarios', 'mapas'].includes(next) ? 'cadastros' : next;
+    if (!roleScreens[currentRole].includes(destination)) return;
+    if (destination === 'cadastros') setManagementEntry(next === 'historico' || !canManage ? 'history' : next === 'usuarios' && currentRole === 'Administrador' ? 'users' : 'catalog');
+    setScreen(destination); setMenuOpen(false); window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
   function openFiltered(context: ViewContext) {
     setViewContext(context);
     go('ensaios');
@@ -446,7 +446,7 @@ export default function Home() {
       : baseQuality;
     const plannedId = String(data.get('plannedId') || '');
     const locationId = String(data.get('locationId') || selectedTrial.locationId);
-    if (programId === 'Brasil' || !scopedLocationIds.has(locationId)) { setToast('Selecione um local do programa ativo para registrar a atividade.'); return; }
+    if (!scopedLocationIds.has(locationId)) { setToast('Selecione um local do programa ativo para registrar a atividade.'); return; }
     const activePlan = schedule.find((item) => item.id === plannedId);
     const areaCategory = String(data.get('areaCategory') || activePlan?.areaCategory || 'Ensaios');
     const macroGroup = String(data.get('macroGroup') || data.get('baseMacroGroup') || groupFromCategory(areaCategory)) as MacroGroup;
@@ -502,6 +502,9 @@ export default function Home() {
         const fillPlan: PlannedActivity = { id: pendingFill?.id ?? `fill-${activityId}`, trialId: matchingTrial.id, locationId, areaCategory, activityTemplateId: 'op-fill-sowing', activity: 'Plantio do enchimento', category: 'Operacional', start: fillDate, end: fillDate, owner: activePlan?.owner ?? next.owner, priority: 'Normal', status: 'Não iniciado', notes: `Enchimento não plantado no registro de ${next.date}. Abrangência: ${areaCategory}.`, originalStart: pendingFill?.originalStart ?? fillDate, originalEnd: pendingFill?.originalEnd ?? fillDate, version: pendingFill ? pendingFill.version + 1 : 1 };
         nextSchedule = [...nextSchedule.filter((item) => item.id !== fillPlan.id), fillPlan];
       }
+    }
+    if (next.macroStage === 'Semeadura' && next.stream === 'operational') {
+      nextSchedule = shiftAfterSowing(activities, updated, allTrials.filter((trial) => trial.locationId === locationId), nextSchedule);
     }
     const snapshot: HarvestSnapshot = { locations, trials: allTrials, schedule: nextSchedule, activities: updated, source: readJson('field-wheat-unified-source-v1', []), updatedAt: new Date().toISOString() };
     const queued = navigator.onLine ? pendingSync : pendingSync + 1;
@@ -629,12 +632,38 @@ export default function Home() {
     setToast(preservedCount ? `Mapa salvo. ${preservedCount} ensaio(s) com registros foram preservados.` : 'Mapa, ensaios e planejamento salvos.'); setTimeout(() => setToast(''), 4500);
   }
 
-  function addManagedLocation(input: { code: string; name: string; city: string; uf: string; region: string; lat: number; lng: number }) {
-    if (activeHarvest?.status === 'Encerrada') { setToast('Safra encerrada. Reabra-a para editar cadastros.'); return; }
-    const nextLocation: NetworkLocation = { id: input.code.trim().toUpperCase(), name: input.name.trim(), city: `${input.city.trim()} - ${input.uf.trim().toUpperCase()}`, program: (programId === 'Brasil' ? 'U' : programId) as 'U' | 'K' | 'X', region: rhaCode(input.region), rha: rhaCode(input.region), lat: input.lat || -29.63, lng: input.lng || -53.05, trials: 0, plots: 0, status: 'ok' };
-    const nextLocations = [...locations.filter((item) => item.id !== nextLocation.id), nextLocation]; setLocations(nextLocations); localStorage.setItem('field-wheat-locations-clean-v1', JSON.stringify(nextLocations));
-    const source = JSON.parse(localStorage.getItem('field-wheat-unified-source-v1') ?? '[]') as Record<string, unknown>[]; const nextSource = [...source.filter((row) => String(row.local_codigo) !== nextLocation.id || row.ensaio_codigo), { safra: activeHarvest?.name, programa: nextLocation.program, local_codigo: nextLocation.id, local_nome: nextLocation.name, municipio: input.city, uf: input.uf.toUpperCase(), latitude: nextLocation.lat, longitude: nextLocation.lng, rha_regiao: rhaLabel(nextLocation.rha), tipo_registro: 'Localidade' }]; localStorage.setItem('field-wheat-unified-source-v1', JSON.stringify(nextSource));
-    const updatedAt = persistHarvestSnapshot({ locations: nextLocations, source: nextSource }); touchHarvest(updatedAt);  setToast(`${nextLocation.name} adicionada à ${activeHarvest?.name}.`); setTimeout(() => setToast(''), 3500);
+  function updateLocal(input: LocalEdit) {
+    if (!canManage || !activeProgram || activeHarvest?.status === 'Encerrada') throw new Error('Selecione um programa com uma safra ativa para salvar.');
+    const id = input.code.trim().toUpperCase();
+    const name = input.name.trim(), city = input.city.trim();
+    const rha = normalizeRha(input.region);
+    if (!/^[A-Z0-9_-]{1,40}$/.test(id) || !name || !city || !rha ||
+      !Number.isFinite(input.lat) || Math.abs(input.lat) > 85 || !Number.isFinite(input.lng) || Math.abs(input.lng) > 180) throw new Error('Confira o código, a identificação, o RHA e as coordenadas do local.');
+    const previous = locations.find((item) => item.id === id);
+    if (input.existingId && (input.existingId !== id || !previous || locationProgram(previous) !== programId)) throw new Error('O local foi alterado ou está em outro programa.');
+    if (!input.existingId && previous) throw new Error('Já existe um local com este código na safra.');
+    const local: NetworkLocation = { ...previous, id, name, city, rha, region: rha, program: programId as 'U' | 'K' | 'X',
+      lat: input.lat, lng: input.lng, trials: previous?.trials ?? 0, plots: previous?.plots ?? 0, status: previous?.status ?? 'ok' };
+    const nextLocations = previous ? locations.map((item) => item.id === id ? local : item) : [...locations, local];
+    const nextTrials = allTrials.map((trial) => trial.locationId === id ? { ...trial, city, place: name } : trial);
+    const fields = { safra: activeHarvest?.name, programa: local.program, local_codigo: id, local_nome: name, municipio: city,
+      latitude: local.lat, longitude: local.lng, rha_regiao: rhaName(rha) };
+    const source = readJson<Record<string, unknown>[]>('field-wheat-unified-source-v1', []);
+    const nextSource = source.filter((row) => String(row.local_codigo) !== id || row.ensaio_codigo || row.visita_codigo || row.registro_id)
+      .map((row) => String(row.local_codigo) === id ? { ...row, ...fields } : row);
+    nextSource.push({ ...fields, tipo_registro: 'Localidade' });
+    const snapshot: HarvestSnapshot = { locations: nextLocations, trials: nextTrials, schedule, activities, source: nextSource, updatedAt: new Date().toISOString() };
+    const saved = saveHarvestBundle(activeHarvestId, snapshot, harvests);
+    setLocations(nextLocations); setTrials(nextTrials); setRegisteredTrials([]); setHarvests(saved); setLastUpdated(snapshot.updatedAt);
+    return local;
+  }
+
+  function saveCroquiRecords(locationId: string, mapId: string, edits: ManagementEdits) {
+    if (!canManage || activeHarvest?.status === 'Encerrada' || !scopedLocationIds.has(locationId)) throw new Error('O croqui precisa pertencer ao programa ativo e a uma safra aberta.');
+    const current: HarvestSnapshot = { locations, trials: allTrials, schedule, activities, source: readJson('field-wheat-unified-source-v1', []), updatedAt: lastUpdated };
+    const snapshot = applyManagementEdits(current, locationId, mapId, edits, Date.now());
+    const saved = saveHarvestBundle(activeHarvestId, snapshot, harvests);
+    setActivities(snapshot.activities); setSchedule(snapshot.schedule); setHarvests(saved); setLastUpdated(snapshot.updatedAt);
   }
 
   function addManagedTrials(input: { locationIds: string[]; trialCode: string; trialName: string; group: MacroGroup; subtype: string; fieldCode: string; fieldName: string; plots: number; sowing: string; owner: string; priority: string }) {
@@ -816,7 +845,7 @@ export default function Home() {
       <aside className={menuOpen ? 'sidebar nav-rail open' : 'sidebar nav-rail'} aria-label="Menu principal">
         <Brand light compact />
         <nav aria-label="Navegação principal">
-          {navItems.filter((item) => roleScreens[currentRole].includes(item.screen) && (programId !== 'Brasil' || ['dashboard','usuarios'].includes(item.screen))).map((item) => <button data-route={item.screen} aria-current={screen === item.screen ? 'page' : undefined} title={item.label} key={item.screen} className={screen === item.screen ? 'active' : ''} onClick={() => go(item.screen)}><span className="nav-icon"><NavIcon screen={item.screen} /></span><span className="nav-label">{item.label}</span></button>)}
+          {navItems.filter((item) => roleScreens[currentRole].includes(item.screen)).map((item) => <button data-route={item.screen} aria-current={screen === item.screen ? 'page' : undefined} title={item.label} key={item.screen} className={screen === item.screen ? 'active' : ''} onClick={() => go(item.screen)}><span className="nav-icon"><NavIcon screen={item.screen} /></span><span className="nav-label">{item.label}</span></button>)}
         </nav>
         <div className="sidebar-help"><span>?</span><div><b>Precisa de ajuda?</b><small>Suporte da plataforma</small></div></div>
       </aside>
@@ -832,29 +861,32 @@ export default function Home() {
         </header>
 
         <main className="content">
-          <section className="mobile-only mobile-program-header" aria-label="Programa de trabalho"><label>Programa<select aria-label="Programa de trabalho" disabled={savingActivity} value={programId} onChange={(event) => selectProgram(event.target.value)}><option value="Brasil">Brasil · síntese</option>{programs.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}</select></label><button className="secondary-button" onClick={() => go('historico')} disabled={savingActivity || programId === 'Brasil'}>Meus registros</button></section>
+          {screen !== 'cadastros' && <section className="mobile-only mobile-program-header" aria-label="Programa de trabalho"><label>Programa<select aria-label="Programa de trabalho" disabled={savingActivity} value={programId} onChange={(event) => selectProgram(event.target.value)}><option value="Brasil">Brasil · síntese</option>{programs.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}</select></label><button className="secondary-button" onClick={() => go('historico')} disabled={savingActivity}>Meus registros</button></section>}
           {(screen === 'campo' || screen === 'operacional' || screen === 'atividade') && <div className="mobile-only mobile-record-tabs" aria-label="Tipo de registro"><button className={screen !== 'operacional' ? 'active' : ''} disabled={savingActivity} onClick={() => { setSelectedPlan(null); go('campo'); }}>Inspeção de campo</button><button className={screen === 'operacional' ? 'active' : ''} disabled={savingActivity} onClick={() => { setSelectedPlan(null); go('operacional'); }}>Operação / manejo</button></div>}
-          <section className="program-hierarchy" aria-label="Pastas de programas">
+          {screen !== 'cadastros' && <><section className="program-hierarchy" aria-label="Pastas de programas">
             <button data-program="Brasil" className={programId === 'Brasil' ? 'active' : ''} onClick={() => selectProgram('Brasil')}><svg role="img" aria-label="Bandeira do Brasil" width="26" height="18" viewBox="0 0 26 18"><rect width="26" height="18" rx="2" fill="#159447"/><path d="M13 2 24 9 13 16 2 9Z" fill="#ffdf32"/><circle cx="13" cy="9" r="4.3" fill="#2255a1"/><path d="M9 7.6Q13 7 17 10" fill="none" stroke="white" strokeWidth="1"/></svg> Brasil<small>Síntese nacional</small></button>
             <div>{programs.map((program) => <button data-program={program.id} key={program.id} className={programId === program.id ? 'active' : ''} onClick={() => selectProgram(program.id)}><span>▱ {program.name}</span><small>{locations.filter((location) => locationProgram(location) === program.id).length} locais · {allTrials.filter((trial) => locations.some((location) => location.id === trial.locationId && locationProgram(location) === program.id)).length} ensaios</small></button>)}</div>
           </section>
-          <div className="program-breadcrumb">Brasil{activeProgram ? ` / ${activeProgram.name}` : ' / Síntese nacional'}</div>
-          {screen === 'cadastros' && ['Administrador','Gestor','RA'].includes(currentRole) && <details className="card program-assignment"><summary>Organizar locais por programa · independente da RHA</summary><p>Transferir o local preserva seus ensaios, croquis, RHA e registros.</p>{locations.map((location) => <label key={location.id}><span>{location.name} · {rhaLabel(location.rha || location.region)}</span><select aria-label={`Programa de ${location.name}`} value={locationProgram(location)} onChange={(event) => assignLocationProgram(location.id, event.target.value as 'U' | 'K' | 'X')}>{programs.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}</select></label>)}</details>}
-          {screen === 'cadastros' && currentRole === 'Administrador' && <section className="card area-reset-panel"><div><b>Preparar novos cadastros</b><p>Limpa os locais, ensaios e registros vinculados da safra ativa em todos os programas, preservando uma cópia recuperável neste navegador.</p></div><button type="button" className="secondary-button" onClick={resetAreas}>Limpar áreas da safra com cópia de segurança</button>{areaBackupAvailable && <button type="button" className="secondary-button" disabled={Boolean(locations.length)} onClick={restoreAreas}>Recuperar áreas anteriores</button>}</section>}
-          <ProgramLocations.Provider value={scopedLocations}><div key={programId} className={programId === 'Brasil' ? 'national-summary' : 'program-workspace'}>
-          {screen === 'dashboard' && <><Dashboard trialList={scopedTrials} activities={scopedActivities} schedule={scopedSchedule} harvests={harvests} activeHarvestId={activeHarvestId} onHarvest={switchHarvest} onNavigate={go} onFilter={openFiltered} onTrial={(trial) => { setSelectedTrial(trial); go('detalhe'); }} /></>}
+          <div className="program-breadcrumb">Brasil{activeProgram ? ` / ${activeProgram.name}` : ' / Síntese nacional'}</div></>}
+          <ProgramLocations.Provider value={scopedLocations}><div key={programId} className={screen === 'cadastros' ? 'management-shell' : programId === 'Brasil' ? 'national-summary' : 'program-workspace'}>
+          {screen === 'dashboard' && <><Dashboard summary={activeSummary} trialList={scopedTrials} activities={scopedActivities} schedule={scopedSchedule} harvests={harvests} activeHarvestId={activeHarvestId} onHarvest={switchHarvest} onNavigate={go} onFilter={openFiltered} onTrial={(trial) => { setSelectedTrial(trial); go('detalhe'); }} /></>}
           {screen === 'mapa' && <MapScreen harvestId={activeHarvestId} trialList={scopedTrials} activities={scopedActivities} schedule={scopedSchedule} weatherConditions={weatherConditions.filter((item) => scopedLocationIds.has(item.locationId))} weatherChecking={weatherChecking} weatherCheckedAt={weatherCheckedAt} onRefreshWeather={refreshWeatherConditions} onLocation={(locationId) => openFiltered({ locationId })} />}
-          {screen === 'mapas' && <MapManagementWorkspace harvestId={activeHarvestId} locations={scopedLocations} trials={scopedTrials} activities={scopedActivities} schedule={scopedSchedule} locked={activeHarvest?.status === 'Encerrada'} onTrial={(trial) => { setSelectedTrial(trial); go('detalhe'); }} onFinalize={finalizeLayoutPlanning} onManageCatalog={() => go('cadastros')} />}
           {screen === 'clima' && <WeatherScreen weatherConditions={weatherConditions.filter((item) => scopedLocationIds.has(item.locationId))} weatherChecking={weatherChecking} weatherCheckedAt={weatherCheckedAt} onRefresh={refreshWeatherConditions} />}
           {screen === 'ensaios' && <TrialsScreen trialList={scopedTrials} activities={scopedActivities} schedule={scopedSchedule} context={viewContext} onClearContext={() => setViewContext({})} onNew={() => go('cadastros')} onTrial={(trial) => { setSelectedTrial(trial); go('detalhe'); }} />}
           {screen === 'planejamento' && <><div className="mobile-only"><MobileAgenda schedule={scopedSchedule} trials={scopedTrials} locations={scopedLocations} onRecord={openPlannedActivity} /></div><div className="desktop-only"><PlanningScreen trialList={scopedTrials} schedule={scopedSchedule} weatherConditions={weatherConditions.filter((item) => scopedLocationIds.has(item.locationId))} onActivity={openPlannedActivity} onReprogram={reprogramTrial} /></div></>}
           {screen === 'rotas' && <><PageHead eyebrow="Logística de campo" title="Rotas" copy="Organize os locais da semana ou monte uma visita avulsa." /><RoutePlanner locations={scopedLocations} trials={scopedTrials} schedule={scopedSchedule} weather={weatherConditions.filter((item) => scopedLocationIds.has(item.locationId))} /></>}
           {screen === 'operacional' && <PhenologyActivityForm saving={savingActivity} mode="operational" dynamicFields={activityFields} trialList={scopedTrials} activities={scopedActivities} schedule={scopedSchedule} onSave={saveActivity} defaultTrial={selectedTrial.id} selectedPlan={selectedPlan} />}
           {(screen === 'campo' || screen === 'atividade') && <PhenologyActivityForm saving={savingActivity} mode="field" dynamicFields={activityFields} trialList={scopedTrials} activities={scopedActivities} schedule={scopedSchedule} onSave={saveActivity} defaultTrial={selectedTrial.id} selectedPlan={selectedPlan} />}
-          {screen === 'historico' && <HistoryScreen activities={scopedActivities} onNew={() => go('campo')} />}
 
-          {screen === 'cadastros' && <AdminRegistrationScreen key={activeHarvestId + ':' + programId} registeredTrials={registeredTrials} trialList={scopedTrials} activities={scopedActivities} schedule={scopedSchedule} harvests={harvests} activeHarvestId={activeHarvestId} lastUpdated={lastUpdated} dynamicFields={activityFields} onDynamicFields={updateActivityFields} activityTemplates={activityTemplates} onActivityTemplates={updateActivityTemplates} onSave={saveFieldTrial} onImportDataset={importOperationalDataset} onImportUnified={importUnifiedPlanning} onCreatePlanning={createPlanningFromWizard} onAddLocation={addManagedLocation} onAddTrials={addManagedTrials} onCreateHarvest={createHarvest} onHarvestStatus={setHarvestStatus} onHarvest={switchHarvest} onFinalizeLayout={finalizeLayoutPlanning} onDeleteTrial={deleteManagedTrial} onDeleteLocation={deleteManagedLocation} onReportImplementation={reportImplementationIssue} />}
-          {screen === 'usuarios' && <UsersScreen />}
+          {screen === 'cadastros' && <AdminRegistrationScreen key={activeHarvestId + ':' + programId + ':' + managementEntry} entry={managementEntry} canManage={canManage} showUsers={currentRole === 'Administrador'}
+            programPicker={<div className="management-program-heading"><label>Programa<select value={programId} onChange={(event) => selectProgram(event.target.value)}><option value="Brasil">Brasil · resumo nacional</option>{programs.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}</select></label><button className="secondary-button" disabled={summaryExporting} onClick={() => void exportSummary()}>Exportar Brasil (.xlsx)</button>{activeProgram && <button className="secondary-button" disabled={summaryExporting || !scopedLocations.length} onClick={() => void exportSummary(activeProgram.id)}>Exportar programa (.xlsx)</button>}</div>}
+            catalog={isCatalog && activeProgram ? <MapManagementWorkspace harvestId={activeHarvestId} harvestName={activeHarvest?.name ?? 'Safra'} summary={networkSummary} locations={scopedLocations} trials={scopedTrials} activities={scopedActivities} schedule={scopedSchedule} locked={activeHarvest?.status === 'Encerrada'} onTrial={(trial) => { setSelectedTrial(trial); go('detalhe'); }} onFinalize={finalizeLayoutPlanning} onLocationSave={updateLocal} onDeleteTrial={deleteManagedTrial} onDeleteLocation={deleteManagedLocation} onManagementEdits={saveCroquiRecords} onPlanned={openPlannedActivity} /> : <section className="card no-results"><h2>Selecione o programa para cadastrar e abrir locais</h2><p>O resumo do Brasil consolida os dados dos programas U, K e X da safra ativa.</p></section>}
+            history={<HistoryScreen activities={scopedActivities} onNew={() => go('campo')} />}
+            maintenance={<div className="management-maintenance">
+          {screen === 'cadastros' && ['Administrador','Gestor','RA'].includes(currentRole) && <details className="card program-assignment"><summary>Organizar locais por programa · independente da RHA</summary><p>Transferir o local preserva seus ensaios, croquis, RHA e registros.</p>{locations.map((location) => <label key={location.id}><span>{location.name} · {rhaLabel(location.rha || location.region)}</span><select aria-label={`Programa de ${location.name}`} value={locationProgram(location)} onChange={(event) => assignLocationProgram(location.id, event.target.value as 'U' | 'K' | 'X')}>{programs.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}</select></label>)}</details>}
+          {screen === 'cadastros' && currentRole === 'Administrador' && <section className="card area-reset-panel"><div><b>Preparar novos cadastros</b><p>Limpa os locais, ensaios e registros vinculados da safra ativa em todos os programas, preservando uma cópia recuperável neste navegador.</p></div><button type="button" className="secondary-button" onClick={resetAreas}>Limpar áreas da safra com cópia de segurança</button>{areaBackupAvailable && <button type="button" className="secondary-button" disabled={Boolean(locations.length)} onClick={restoreAreas}>Recuperar áreas anteriores</button>}</section>}
+
+            </div>} registeredTrials={registeredTrials} trialList={scopedTrials} activities={scopedActivities} schedule={scopedSchedule} harvests={harvests} activeHarvestId={activeHarvestId} lastUpdated={lastUpdated} dynamicFields={activityFields} onDynamicFields={updateActivityFields} activityTemplates={activityTemplates} onActivityTemplates={updateActivityTemplates} onSave={saveFieldTrial} onImportDataset={importOperationalDataset} onImportUnified={importUnifiedPlanning} onCreatePlanning={createPlanningFromWizard} onAddTrials={addManagedTrials} onCreateHarvest={createHarvest} onHarvestStatus={setHarvestStatus} onHarvest={switchHarvest} onReportImplementation={reportImplementationIssue} />}
           {screen === 'detalhe' && <TrialDetail trial={selectedTrial} activities={scopedActivities} schedule={scopedSchedule} onBack={() => go('ensaios')} onActivity={() => { setSelectedPlan(null); go('campo'); }} onPlannedActivity={openPlannedActivity} />}
           </div></ProgramLocations.Provider>
         </main>
@@ -895,7 +927,7 @@ function PageHead({ eyebrow, title, copy, action }: { eyebrow: string; title: st
   return <div className="page-head"><div><span className="eyebrow">{eyebrow}</span><h1>{title}</h1><p>{copy}</p></div>{action}</div>;
 }
 
-function Dashboard({ trialList, activities, schedule, harvests, activeHarvestId, onHarvest, onTrial }: { trialList: Trial[]; activities: Activity[]; schedule: PlannedActivity[]; harvests: Harvest[]; activeHarvestId: string; onHarvest: (id: string) => void; onNavigate: (s: Screen) => void; onFilter: (context: ViewContext) => void; onTrial: (trial: Trial) => void }) {
+function Dashboard({ summary, trialList, activities, schedule, harvests, activeHarvestId, onHarvest, onTrial }: { summary?: NetworkMetric; trialList: Trial[]; activities: Activity[]; schedule: PlannedActivity[]; harvests: Harvest[]; activeHarvestId: string; onHarvest: (id: string) => void; onNavigate: (s: Screen) => void; onFilter: (context: ViewContext) => void; onTrial: (trial: Trial) => void }) {
   const locations = useContext(ProgramLocations) ?? baseLocations;
   const [qualityOpen, setQualityOpen] = useState(false);
   const [selectedMapGroups, setSelectedMapGroups] = useState<string[]>([...mapTrialGroups]);
@@ -933,7 +965,7 @@ function Dashboard({ trialList, activities, schedule, harvests, activeHarvestId,
   }).filter((item) => item.date).sort((a, b) => a.date.localeCompare(b.date));
   const nextMilestone = nextCandidates[0];
   const milestoneDays = nextMilestone ? daysBetween(today, nextMilestone.date) : undefined;
-  const qualityAverage = trialList.length ? Math.round(trialList.reduce((sum, trial) => sum + trialQuality(trial, activities).score, 0) / trialList.length) : 0;
+  const qualityAverage = summary ? meanQuality(summary) ?? 0 : 0;
   const completed = activities.filter((activity) => activity.plannedId && !activity.alertCategory);
   const completedLate = completed.filter((activity) => { const plan = schedule.find((item) => item.id === activity.plannedId); return plan && activityDateIso(activity.date) > plan.end; }).length;
   const overdue = schedule.filter((plan) => plan.status !== 'Concluído' && plan.end < today).length;
@@ -1010,14 +1042,8 @@ function MapScreen({ harvestId, trialList, activities, schedule, weatherConditio
   return <><PageHead eyebrow="Consulta geográfica" title="Mapa da rede" copy="Mapa somente para visualização. Cadastros e alterações ficam protegidos no módulo Gerenciamento." />
     <section className="mobile-location-strip" aria-label="Acesso rápido aos locais">{locations.map((location) => <button className={location.id === current.id ? 'active' : ''} key={location.id} onClick={() => setSelected(location.id)}><b>{location.name}</b><small>{location.city}</small></button>)}</section>
     <section className="map-layout"><div className="network-map-column"><div className="card map-full"><NetworkMap locations={qualityLocations} onSelect={setSelected} /><div className="map-legend floating quality-legend"><span><i className="excellent" />Excelente</span><span><i className="adequate" />Adequado</span><span><i className="attention" />Atenção</span><span><i className="critical" />Crítico</span></div></div><WeatherLocationSummary weather={weatherConditions.find((item) => item.locationId === current.id)} checking={weatherChecking} checkedAt={weatherCheckedAt} onRefresh={onRefreshWeather} /></div>
-      <aside className="card location-panel"><div className="selected-location-heading"><span><small>ÁREA SELECIONADA</small><b>{current.id}</b></span><button className="secondary-button" onClick={() => setLayoutOpen(true)}>▦ Abrir Croqui</button></div><h2>{current.name}</h2><p>{current.city} · Rio Grande do Sul</p><div className="route-actions"><a href={googleMapsUrl} target="_blank" rel="noreferrer">Google Maps</a><a href={wazeUrl} target="_blank" rel="noreferrer">Waze</a></div><div className="location-metrics"><div><b>{overview.plantedPercent}%</b><span>semeado</span></div><div><b>{overview.quality}</b><span>qualidade</span></div></div><div className="selected-stage"><small>ESTÁDIO PREDOMINANTE</small><b>{overview.stage}</b></div><div className="location-macro"><label>Semeadura <MacroProgress value={overview.sowing} /></label><label>Condução <MacroProgress value={overview.conduction} /></label><label>Colheita <MacroProgress value={overview.harvest} /></label></div><hr /><h3>Grupos em campo</h3><div className="group-chips">{overview.groups.map((group) => <span key={group}>{group}</span>)}</div><h3>Ensaios e qualidade</h3>{localTrials.slice(0, 4).map((trial) => { const quality = trialQuality(trial, activities); return <div className="mini-trial quality-mini" key={trial.id}><i className={quality.tone} /><span>{trial.name}</span><b>{trial.areaCategory || trial.subtype || macroGroupFor(trial)}</b><small>{quality.label} · {quality.score}{trial.lostPlots?.length ? ` · ${trial.lostPlots.length} perdida(s)` : ''}</small></div>; })}{localTrials.length === 0 && <p className="empty-copy">Nenhum ensaio vinculado a esta área.</p>}<button className="secondary-button location-action" onClick={() => onLocation(current.id)} disabled={localTrials.length === 0}>Ver lista de ensaios →</button><small className="coordinates">{current.lat.toFixed(4)}, {current.lng.toFixed(4)}</small></aside>
+      <aside className="card location-panel"><div className="selected-location-heading"><span><small>ÁREA SELECIONADA</small><b>{current.id}</b></span><button className="secondary-button" onClick={() => setLayoutOpen(true)}>▦ Abrir Croqui</button></div><h2>{current.name}</h2><p>{current.city}</p><div className="route-actions"><a href={googleMapsUrl} target="_blank" rel="noreferrer">Google Maps</a><a href={wazeUrl} target="_blank" rel="noreferrer">Waze</a></div><div className="location-metrics"><div><b>{overview.plantedPercent}%</b><span>semeado</span></div><div><b>{overview.quality}</b><span>qualidade</span></div></div><div className="selected-stage"><small>ESTÁDIO PREDOMINANTE</small><b>{overview.stage}</b></div><div className="location-macro"><label>Semeadura <MacroProgress value={overview.sowing} /></label><label>Condução <MacroProgress value={overview.conduction} /></label><label>Colheita <MacroProgress value={overview.harvest} /></label></div><hr /><h3>Grupos em campo</h3><div className="group-chips">{overview.groups.map((group) => <span key={group}>{group}</span>)}</div><h3>Ensaios e qualidade</h3>{localTrials.slice(0, 4).map((trial) => { const quality = trialQuality(trial, activities); return <div className="mini-trial quality-mini" key={trial.id}><i className={quality.tone} /><span>{trial.name}</span><b>{trial.areaCategory || trial.subtype || macroGroupFor(trial)}</b><small>{quality.label} · {quality.score}{trial.lostPlots?.length ? ` · ${trial.lostPlots.length} perdida(s)` : ''}</small></div>; })}{localTrials.length === 0 && <p className="empty-copy">Nenhum ensaio vinculado a esta área.</p>}<button className="secondary-button location-action" onClick={() => onLocation(current.id)} disabled={localTrials.length === 0}>Ver lista de ensaios →</button><small className="coordinates">{current.lat.toFixed(4)}, {current.lng.toFixed(4)}</small></aside>
     </section>{layoutOpen && <FieldLayoutMap readOnly harvestId={harvestId} location={current} trials={localTrials} onClose={() => setLayoutOpen(false)} />}</>;
-}
-
-function NewAreaDialog({ harvestName, onClose, onSubmit }: { harvestName: string; onClose: () => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void }) {
-  const [areaCode, setAreaCode] = useState('');
-  const generatedName = areaCode.trim().toUpperCase().replace(/[^A-Z0-9_-]+/g, '');
-  return <div className="new-area-modal" role="dialog" aria-modal="true" aria-label="Nova área por croqui"><button className="layout-backdrop" onClick={onClose} aria-label="Fechar" /><form className="new-area-dialog" onSubmit={onSubmit}><header><div><span>NOVA IMPLANTAÇÃO</span><h2>Criar área pelo croqui</h2><p>O nome do local será o código informado, sem acrescentar o ano.</p></div><button type="button" onClick={onClose}>×</button></header><div className="new-area-fields"><label>Código da área<input name="code" value={areaCode} onChange={(event) => setAreaCode(event.target.value)} required placeholder="Ex.: PF01" /></label><div className="generated-area-name"><small>NOME AUTOMÁTICO</small><b>{generatedName || 'CÓDIGO'}</b><span>{harvestName}</span></div><div><label>Cidade<input name="city" required placeholder="Ex.: Passo Fundo" /></label><label>Região homogênea de adaptação (RHA)<select name="rha" required defaultValue="RHA_1">{rhas.map(({ code, label }) => <option value={code} key={code}>{label}</option>)}</select></label></div><div><label>Latitude inicial<input name="lat" type="number" step="any" defaultValue="-28.2625" /></label><label>Longitude inicial<input name="lng" type="number" step="any" defaultValue="-52.4083" /></label></div></div><footer><button type="button" className="secondary-button" onClick={onClose}>Cancelar</button><button className="primary-button">Abrir posicionamento do croqui</button></footer></form></div>;
 }
 
 function TrialsScreen({ trialList, activities, schedule, context, onClearContext, onTrial, onNew }: { trialList: Trial[]; activities: Activity[]; schedule: PlannedActivity[]; context: ViewContext; onClearContext: () => void; onTrial: (trial: Trial) => void; onNew: () => void }) {
@@ -1197,9 +1223,9 @@ function HistoryScreen({ activities, onNew }: { activities: Activity[]; onNew: (
   </>;
 }
 
-function AdminRegistrationScreen({ registeredTrials, trialList, activities, schedule, harvests, activeHarvestId, lastUpdated, dynamicFields, onDynamicFields, activityTemplates, onActivityTemplates, onSave, onImportDataset, onImportUnified, onCreatePlanning, onCreateHarvest, onHarvestStatus, onHarvest, onFinalizeLayout, onDeleteTrial, onDeleteLocation, onReportImplementation }: { registeredTrials: Trial[]; trialList: Trial[]; activities: Activity[]; schedule: PlannedActivity[]; harvests: Harvest[]; activeHarvestId: string; lastUpdated: string; dynamicFields: DynamicField[]; onDynamicFields: (fields: DynamicField[]) => void; activityTemplates: ActivityTemplate[]; onActivityTemplates: (templates: ActivityTemplate[]) => void; onSave: (event: FormEvent<HTMLFormElement>) => void; onImportDataset: (dataset: string, rows: Record<string, unknown>[]) => void; onImportUnified: (rows: Record<string, unknown>[]) => void; onCreatePlanning: (config: PlanningWizardConfig) => void; onAddLocation: (input: { code: string; name: string; city: string; uf: string; region: string; lat: number; lng: number }) => void; onAddTrials: (input: { locationIds: string[]; trialCode: string; trialName: string; group: MacroGroup; subtype: string; fieldCode: string; fieldName: string; plots: number; sowing: string; owner: string; priority: string }) => void; onCreateHarvest: (name: string, clone: boolean) => void; onHarvestStatus: (id: string, status: HarvestStatus) => void; onHarvest: (id: string) => void; onFinalizeLayout: (payload: LayoutFinalization) => void; onDeleteTrial: (id: string) => void; onDeleteLocation: (id: string) => void; onReportImplementation: (input: { locationId: string; trialId: string; plotIds: string[]; category: string; description: string }) => void }) {
+function AdminRegistrationScreen({ entry, canManage, showUsers, programPicker, catalog, history, maintenance, registeredTrials, trialList, activities, schedule, harvests, activeHarvestId, lastUpdated, dynamicFields, onDynamicFields, activityTemplates, onActivityTemplates, onSave, onImportDataset, onImportUnified, onCreatePlanning, onCreateHarvest, onHarvestStatus, onHarvest, onReportImplementation }: { entry: 'catalog' | 'history' | 'users'; canManage: boolean; showUsers: boolean; programPicker: React.ReactNode; catalog: React.ReactNode; history: React.ReactNode; maintenance: React.ReactNode; registeredTrials: Trial[]; trialList: Trial[]; activities: Activity[]; schedule: PlannedActivity[]; harvests: Harvest[]; activeHarvestId: string; lastUpdated: string; dynamicFields: DynamicField[]; onDynamicFields: (fields: DynamicField[]) => void; activityTemplates: ActivityTemplate[]; onActivityTemplates: (templates: ActivityTemplate[]) => void; onSave: (event: FormEvent<HTMLFormElement>) => void; onImportDataset: (dataset: string, rows: Record<string, unknown>[]) => void; onImportUnified: (rows: Record<string, unknown>[]) => void; onCreatePlanning: (config: PlanningWizardConfig) => void; onAddTrials: (input: { locationIds: string[]; trialCode: string; trialName: string; group: MacroGroup; subtype: string; fieldCode: string; fieldName: string; plots: number; sowing: string; owner: string; priority: string }) => void; onCreateHarvest: (name: string, clone: boolean) => void; onHarvestStatus: (id: string, status: HarvestStatus) => void; onHarvest: (id: string) => void; onReportImplementation: (input: { locationId: string; trialId: string; plotIds: string[]; category: string; description: string }) => void }) {
   const locations = useContext(ProgramLocations) ?? baseLocations;
-  const [tab, setTab] = useState<'unified' | 'catalog' | 'fields' | 'templates' | 'phenology' | 'harvests' | 'planner' | 'import' | 'records' | 'quality' | 'alerts' | 'implantation'>('unified');
+  const [tab, setTab] = useState<'unified' | 'catalog' | 'fields' | 'templates' | 'phenology' | 'harvests' | 'planner' | 'import' | 'records' | 'quality' | 'alerts' | 'implantation' | 'history' | 'users'>(entry);
   const [issueLocation, setIssueLocation] = useState(locations[0]?.id ?? '');
   const [issueTrial, setIssueTrial] = useState('');
   const issueRange = useMemo(() => {
@@ -1366,14 +1392,19 @@ function AdminRegistrationScreen({ registeredTrials, trialList, activities, sche
   }
   const activeAdminHarvest = harvests.find((harvest) => harvest.id === activeHarvestId);
   const updatedLabel = lastUpdated ? new Date(lastUpdated).toLocaleString('pt-BR') : 'nenhuma atualização registrada';
-  return <><PageHead eyebrow="Acesso restrito · Administrador" title="Gerenciamento" copy="Planejamento, cadastros, safras, regras de qualidade e relatórios em uma única área." action={<div className={`harvest-lock ${activeAdminHarvest?.status === 'Encerrada' ? 'locked' : ''}`}><b>{activeAdminHarvest?.name}</b><span>{activeAdminHarvest?.status}</span></div>} />
-    <nav className="admin-tabs">{([['unified','Base de gestão'],['catalog','Cadastro de local'],['templates','Atividades por área'],['phenology','Ciclo fenológico'],['fields','Campos de registro'],['harvests','Safras e histórico'],['quality','Índices de qualidade'],['implantation','Problemas de implantação'],['alerts','Relatório e alertas']] as const).map(([id,label]) => <button className={tab === id ? 'active' : ''} onClick={() => setTab(id)} key={id}>{label}</button>)}</nav>
+  return <><PageHead eyebrow="Safra ativa" title="Gerenciamento" copy="" action={<div className={`harvest-lock ${activeAdminHarvest?.status === 'Encerrada' ? 'locked' : ''}`}><b>{activeAdminHarvest?.name}</b><span>{activeAdminHarvest?.status}</span></div>} />
+    {programPicker}
+    <nav className="admin-tabs">{([['catalog','Cadastro de local'],['unified','Base de gestão'],['templates','Atividades por área'],['phenology','Ciclo fenológico'],['fields','Campos de registro'],['harvests','Safras'],['quality','Índices de qualidade'],['implantation','Problemas de implantação'],['alerts','Relatórios e alertas'],['history','Histórico'],['users','Usuários']] as const)
+      .filter(([id]) => id === 'history' || (canManage && (id !== 'users' || showUsers))).map(([id,label]) => <button className={tab === id ? 'active' : ''} onClick={() => setTab(id)} key={id}>{label}</button>)}</nav>
     {savedMessage && <div className="admin-saved">✓ {savedMessage}</div>}
     {tab === 'unified' && <UnifiedManagementPanel importing={importing} result={unifiedResult} lastUpdated={updatedLabel} locked={activeAdminHarvest?.status === 'Encerrada'} scheduleCount={schedule.length} canExport={Boolean(locations.length || trialList.length || activities.length)} onFile={importUnifiedFile} onLoad={(rows) => {
       try { onImportUnified(rows); setUnifiedResult(null); setSavedMessage('Base atualizada e salva.'); setTimeout(() => setSavedMessage(''), 3000); }
       catch (error) { setUnifiedResult((current) => current && { ...current, errors: [error instanceof Error ? error.message : 'Não foi possível importar a base.'] }); }
     }} onExport={exportUnifiedReport} />}
-    {tab === 'catalog' && <CroquiCatalogPanel harvestId={activeHarvestId} harvestName={activeAdminHarvest?.name ?? 'Safra 2026'} locked={activeAdminHarvest?.status === 'Encerrada'} locationsList={locations} trialList={trialList} schedule={schedule} activities={activities} onFinalize={onFinalizeLayout} onDeleteTrial={onDeleteTrial} onDeleteLocation={onDeleteLocation} />}
+    {tab === 'catalog' && catalog}
+    {tab === 'history' && history}
+    {tab === 'users' && showUsers && <UsersScreen />}
+    {tab === 'harvests' && maintenance}
     {tab === 'fields' && <ActivityFieldManager fields={dynamicFields} onChange={onDynamicFields} />}
     {tab === 'templates' && <ActivityTemplateManager templates={activityTemplates} onChange={onActivityTemplates} />}
     {tab === 'phenology' && <PhenologyProfiles />}
@@ -1389,130 +1420,9 @@ function AdminRegistrationScreen({ registeredTrials, trialList, activities, sche
 }
 
 function UnifiedManagementPanel({ importing, result, lastUpdated, locked, scheduleCount, canExport, onFile, onLoad, onExport }: { importing: boolean; result: { name: string; rows: Record<string, unknown>[]; errors: string[] } | null; lastUpdated: string; locked: boolean; scheduleCount: number; canExport: boolean; onFile: (file?: File) => void; onLoad: (rows: Record<string, unknown>[]) => void; onExport: () => void }) {
-  return <section className="admin-data-grid"><article className="card admin-upload-card"><span className="eyebrow">BASE GERADA PELOS CROQUIS</span><h2>Gestão operacional da safra</h2><p>Localidades, ensaios, parcelas e calendário são criados ao finalizar o posicionamento de cada croqui no Mapa da rede.</p><div className="sync-status"><span>Última atualização</span><b>{lastUpdated}</b><small>{scheduleCount} atividades atualmente programadas.</small></div><button className="primary-button wide" type="button" disabled={!canExport || importing} onClick={onExport}>Baixar base de gestão em Excel</button><details className="legacy-import"><summary>Importar base de gestão</summary><p>Confira o arquivo antes de aplicar. Os códigos identificam os registros a atualizar. Visitas concluídas e registros já salvos são preservados.</p><a className="template-download" href="planejamento-unificado-field-wheat-testing.xlsx" download>Baixar modelo de planejamento (.xlsx)</a><label className="spreadsheet-drop"><input type="file" accept=".xlsx,.csv,.xlsm" disabled={locked || importing} onChange={(event) => { onFile(event.target.files?.[0]); event.target.value = ''; }} /><span>▦</span><b>{importing ? 'Lendo e validando…' : 'Selecionar base anterior'}</b><small>CSV ou XLSX</small></label>{result && !result.errors.length && <button className="secondary-button wide" type="button" disabled={locked} onClick={() => onLoad(result.rows)}>Aplicar à safra ativa</button>}</details></article><article className="card import-validation"><div className="card-head"><div><h2>Fluxo atual</h2><p>O croqui é a origem das informações operacionais.</p></div></div><div className="rule-flow"><span><b>Croqui</b><small>área e parcelas</small></span><i>→</i><span><b>Ensaios</b><small>limites e localização</small></span><i>→</i><span><b>Calendário</b><small>atividades fenológicas</small></span></div>{!result ? <div className="empty-admin"><span>✓</span><p>Para cadastrar uma nova área, abra Mapa da rede e selecione Nova área por croqui.</p></div> : <div className={result.errors.length ? 'import-state error' : 'import-state success'}><b>{result.errors.length ? 'Pendências na base de gestão' : 'Base de gestão validada'}</b><small>{result.name} · {result.rows.length} linhas</small>{result.errors.map((error) => <em key={error}>{error}</em>)}</div>}</article></section>;
+  return <section className="admin-data-grid"><article className="card admin-upload-card"><span className="eyebrow">BASE GERADA PELOS CROQUIS</span><h2>Gestão operacional da safra</h2><p>Localidades, ensaios, parcelas e calendário são criados ao salvar o croqui no Cadastro de local.</p><div className="sync-status"><span>Última atualização</span><b>{lastUpdated}</b><small>{scheduleCount} atividades atualmente programadas.</small></div><button className="primary-button wide" type="button" disabled={!canExport || importing} onClick={onExport}>Baixar base de gestão em Excel</button><details className="legacy-import"><summary>Importar base de gestão</summary><p>Confira o arquivo antes de aplicar. Os códigos identificam os registros a atualizar. Visitas concluídas e registros já salvos são preservados.</p><a className="template-download" href="planejamento-unificado-field-wheat-testing.xlsx" download>Baixar modelo de planejamento (.xlsx)</a><label className="spreadsheet-drop"><input type="file" accept=".xlsx,.csv,.xlsm" disabled={locked || importing} onChange={(event) => { onFile(event.target.files?.[0]); event.target.value = ''; }} /><span>▦</span><b>{importing ? 'Lendo e validando…' : 'Selecionar base anterior'}</b><small>CSV ou XLSX</small></label>{result && !result.errors.length && <button className="secondary-button wide" type="button" disabled={locked} onClick={() => onLoad(result.rows)}>Aplicar à safra ativa</button>}</details></article><article className="card import-validation"><div className="card-head"><div><h2>Fluxo atual</h2><p>O croqui é a origem das informações operacionais.</p></div></div><div className="rule-flow"><span><b>Croqui</b><small>área e parcelas</small></span><i>→</i><span><b>Ensaios</b><small>limites e localização</small></span><i>→</i><span><b>Calendário</b><small>atividades fenológicas</small></span></div>{!result ? <div className="empty-admin"><span>✓</span><p>Para cadastrar uma nova área, abra Mapa da rede e selecione Nova área por croqui.</p></div> : <div className={result.errors.length ? 'import-state error' : 'import-state success'}><b>{result.errors.length ? 'Pendências na base de gestão' : 'Base de gestão validada'}</b><small>{result.name} · {result.rows.length} linhas</small>{result.errors.map((error) => <em key={error}>{error}</em>)}</div>}</article></section>;
 }
 
-function CroquiCatalogPanel({ harvestId, harvestName, locked, locationsList, trialList, schedule, activities, onFinalize, onDeleteTrial, onDeleteLocation }: { harvestId: string; harvestName: string; locked: boolean; locationsList: NetworkLocation[]; trialList: Trial[]; schedule: PlannedActivity[]; activities: Activity[]; onFinalize: (payload: LayoutFinalization) => void; onDeleteTrial: (id: string) => void; onDeleteLocation: (id: string) => void }) {
-  const [newAreaOpen, setNewAreaOpen] = useState(false);
-  const [layoutOpen, setLayoutOpen] = useState(false);
-  const [draftLocation, setDraftLocation] = useState<NetworkLocation | null>(null);
-  const [selectedLocationId, setSelectedLocationId] = useState('');
-  const [selectedMapId, setSelectedMapId] = useState<string | null>(null);
-  const [createNewMap, setCreateNewMap] = useState(false);
-  const [mapFolders, setMapFolders] = useState<Record<string, LayoutSnapshot[]>>({});
-  const [loadingMapFolders, setLoadingMapFolders] = useState(true);
-  const [folderExportMessage, setFolderExportMessage] = useState('');
-  const current = draftLocation ?? locationsList.find((location) => location.id === selectedLocationId) ?? null;
-
-  async function refreshMapFolders() {
-    const entries = await Promise.all(locationsList.map(async (location) => {
-      try {
-        const stored = await readMapCatalog<LayoutSnapshot[]>(harvestId, location.id);
-        if (stored?.length) return [location.id, stored] as const;
-      } catch { /* Keep the local index as a fallback if IndexedDB is unavailable. */ }
-      try {
-        const key = 'field-wheat-layout-catalog-' + harvestId + '-' + location.id;
-        const indexed = parseLayout<LayoutSnapshot[]>(localStorage.getItem(key) ?? '[]') as LayoutSnapshot[];
-        return [location.id, indexed] as const;
-      } catch { return [location.id, []] as const; }
-    }));
-    setMapFolders(Object.fromEntries(entries));
-    setLoadingMapFolders(false);
-  }
-  useEffect(() => { void refreshMapFolders(); }, [harvestId, locationsList]);
-
-  function startArea(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    const code = String(data.get('code')).trim().toUpperCase().replace(/[^A-Z0-9_-]+/g, '');
-    if (!code) return;
-    const selectedRha = rhaCode(String(data.get('rha')));
-    const draft: NetworkLocation = { id: code, name: code, city: String(data.get('city')).trim(), region: selectedRha, rha: selectedRha, lat: Number(data.get('lat')) || -29.63, lng: Number(data.get('lng')) || -53.05, trials: 0, plots: 0, status: 'ok' };
-    setDraftLocation(draft); setSelectedLocationId(code); setSelectedMapId(null); setCreateNewMap(true); setNewAreaOpen(false); setLayoutOpen(true);
-  }
-  function openLayout(location: NetworkLocation, mapId: string | null = null, create = false) {
-    setDraftLocation(null); setSelectedLocationId(location.id); setSelectedMapId(mapId); setCreateNewMap(create); setLayoutOpen(true);
-  }
-  async function exportMapFolder(location: NetworkLocation, snapshot: LayoutSnapshot) {
-    try {
-    const mapId = getMapFolderId(snapshot);
-    const catalog = await readMapCatalog<LayoutSnapshot[]>(harvestId, location.id);
-    snapshot = catalog?.find((item) => getMapFolderId(item) === mapId) ?? snapshot;
-    if (!snapshot.plots?.length) throw new Error('O croqui completo não está disponível neste navegador.');
-    const folderName = getMapFolderName(snapshot);
-    const mapTrials = trialList.filter((trial) => trial.locationId === location.id && trial.mapId === mapId);
-    const trialIds = new Set(mapTrials.map((trial) => trial.id));
-    const { Workbook } = await import('exceljs');
-    const workbook = new Workbook();
-    const summary = workbook.addWorksheet('Resumo');
-    summary.addRows([
-      ['Campo', 'Valor'],
-      ['Local', location.name],
-      ['Código do local', location.id],
-      ['Município', location.city],
-      ['RHA', rhaName(snapshot.metadata?.rha || location.rha || location.region)],
-      ['Pasta do croqui', folderName],
-      ['ID do croqui', mapId],
-      ['Tipo de ensaio', snapshot.metadata?.areaType ?? ''],
-      ['Arquivo de origem', snapshot.fileName],
-      ['Data da última alteração', snapshot.savedAt],
-      ['Data prevista de semeadura', snapshot.metadata?.plannedSowingDate ?? ''],
-      ['Parcelas no croqui', snapshot.plots?.length ?? 0],
-      ['Ensaios associados', mapTrials.length],
-      ['Latitude do centro', snapshot.settings?.center?.[0] ?? location.lat],
-      ['Longitude do centro', snapshot.settings?.center?.[1] ?? location.lng],
-      ['Rotação (graus)', snapshot.settings?.rotation ?? ''],
-      ['Comprimento da parcela (m)', snapshot.settings?.plotLength ?? ''],
-      ['Largura da parcela (m)', snapshot.settings?.plotWidth ?? ''],
-      ['Espaçamento entre parcelas (m)', snapshot.settings?.gapLength ?? ''],
-      ['Limiar de detecção', snapshot.metadata?.detectionThreshold ?? ''],
-      ['Mapa base', snapshot.settings?.mapStyle ?? ''],
-    ]);
-    const trialSheet = workbook.addWorksheet('Ensaios');
-    trialSheet.addRow(['Código', 'Ensaio', 'Grupo', 'Subtipo', 'Parcelas', 'Semeadura', 'Status', 'Responsável', 'Cor no croqui']);
-    mapTrials.forEach((trial) => trialSheet.addRow([trial.id, trial.name, trial.type, trial.subtype ?? '', trial.plots, trial.sowing, trial.status, trial.owner, (snapshot.allocations ?? []).find((item) => trial.id === item.id + '-' + location.id + '-' + mapId || item.name === trial.name)?.color ?? '']));
-    const plotSheet = workbook.addWorksheet('Parcelas');
-    plotSheet.addRow(['PlotID', 'Ensaio', 'ROW', 'COL', 'Genótipo', 'Pedigree', 'Observações', 'Código do ensaio', 'Ensaio de origem', 'COL final']);
-    plotSheet.getColumn(1).numFmt = '@';
-    const linkedSheet = workbook.addWorksheet('Dados importados');
-    linkedSheet.addRow(['PlotID', 'Ensaio', 'ROW', 'COL', 'Campo', 'Valor']);
-    const allocationById = new Map((snapshot.allocations ?? []).map((allocation) => [allocation.id, allocation]));
-    (snapshot.plots ?? []).forEach((plot) => {
-      const allocationId = plot.allocationId ?? plot.trialId;
-      const allocation = allocationById.get(allocationId);
-      const name = allocation?.name ?? snapshot.settings?.trialLabels?.[allocationId] ?? '';
-      const { fields } = plotSpreadsheetInfo(snapshot.plotHistory?.[plotCellKey(plot)]);
-      const observation = fields.find(([field]) => /^observa(ções|ção)$/i.test(field))?.[1] ?? '';
-      plotSheet.addRow([plot.plotId, name, plot.row, plot.col, plot.genotype, plot.genealogy ?? '', observation, allocationId, plot.sourceTrialId ?? '', lastPlotColumn(plot)]);
-      for (const [field, value] of fields) linkedSheet.addRow([plot.plotId, name, plot.row, plot.col, field, value]);
-    });
-    const issueSheet = workbook.addWorksheet('Ocorrências');
-    issueSheet.addRow(['Parcela/célula', 'Tipo', 'Descrição', 'Genótipo substituto', 'Data']);
-    Object.entries(snapshot.plotIssues ?? {}).filter(([, issue]) => !issue.cleared).forEach(([key, issue]) => issueSheet.addRow([key, issue.kind, issue.note, issue.replacementGenotype ?? '', issue.updatedAt]));
-    const issueHistory = workbook.addWorksheet('Histórico de ocorrências');
-    issueHistory.addRow(['Abrangência', 'Ensaio', 'PlotID', 'ROW', 'COL', 'Data', 'Tipo', 'Descrição', 'Genótipo substituto']);
-    issueHistory.addRows(occurrenceRows(snapshot).history);
-    const scheduleSheet = workbook.addWorksheet('Planejamento');
-    scheduleSheet.addRow(['Ensaio', 'Código do ensaio', 'Atividade', 'Etapa', 'Início', 'Fim', 'Status', 'Responsável', 'Observações']);
-    schedule.filter((item) => trialIds.has(item.trialId)).forEach((item) => scheduleSheet.addRow([mapTrials.find((trial) => trial.id === item.trialId)?.name ?? '', item.trialId, item.activity, item.category, item.start, item.end, item.status, item.owner, item.notes]));
-    const recordSheet = workbook.addWorksheet('Registros');
-    recordSheet.addRow(['ID', 'Ensaio', 'Data', 'Tipo', 'Fluxo', 'Responsável', 'Observações', 'Nota de qualidade', 'Classe', 'Parcelas', 'Campos adicionais', 'Fotos']);
-    activities.filter((item) => trialIds.has(item.trial)).forEach((item) => recordSheet.addRow([item.id, mapTrials.find((trial) => trial.id === item.trial)?.name ?? '', item.date, item.type, item.stream ?? '', item.owner, item.notes, item.qualityScore ?? '', item.qualityClass ?? '', (item.plotIds ?? []).join('; '), JSON.stringify(item.details ?? {}), (item.photoIds ?? item.photos ?? []).length]));
-    for (const worksheet of workbook.worksheets) {
-      worksheet.views = [{ state: 'frozen', ySplit: 1 }];
-      worksheet.columns.forEach((column) => { column.width = Math.min(42, Math.max(14, ...((column.values ?? []).map((value) => String(value ?? '').length + 2)))); });
-    }
-    const bytes = await workbook.xlsx.writeBuffer();
-    const blob = new Blob([bytes as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-    const safeName = (location.id + '_' + folderName).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9_-]+/g, '_');
-    downloadFile(safeName + '.xlsx', blob);
-    setFolderExportMessage('Dados exportados: ' + folderName + '.');
-    } catch (error) {
-      setFolderExportMessage(error instanceof Error ? 'Não foi possível exportar: ' + error.message : 'Não foi possível exportar os dados desta pasta.');
-    }
-  }
-  return <><section className="management-grid croqui-catalog"><article className="card management-form"><span className="eyebrow">FLUXO OFICIAL DE CADASTRO</span><h2>Cadastro de local por croqui</h2><p>Crie a área, carregue o Excel, posicione as parcelas e defina cada ensaio manualmente pelo intervalo de PlotID/Trat. Cada croqui fica em sua própria pasta dentro do local.</p><div className="croqui-flow"><span><b>1</b>Código e coordenada</span><span><b>2</b>Croqui Excel</span><span><b>3</b>Ensaios por PlotID</span><span><b>4</b>Pasta do croqui</span></div><button className="primary-button wide" disabled={locked} onClick={() => setNewAreaOpen(true)}>＋ Nova área por croqui ou lista beta</button><p>Depois de abrir a área, dê um nome à pasta do croqui. Alterações, ensaios, ocorrências e registros associados ficam disponíveis para edição e exportação.</p>{locked && <small className="locked-copy">A safra está encerrada. Reabra-a para alterar cadastros.</small>}</article><article className="card admin-catalog management-area-catalog"><div className="card-head"><div><h2>Locais e pastas de croqui</h2><p>Abra a pasta específica para editar o mapa e seus ensaios; exporte os dados em Excel.</p></div><b>{locationsList.length}</b></div>{folderExportMessage && <p className="folder-export-message" role="status">{folderExportMessage}</p>}{locationsList.map((location) => { const localTrials = trialList.filter((trial) => trial.locationId === location.id); const localSchedule = schedule.filter((item) => localTrials.some((trial) => trial.id === item.trialId)); const folders = mapFolders[location.id] ?? []; return <section className="managed-area managed-location-folder" key={location.id}><header className="managed-location-header"><span><b>📁 {location.name}</b><small>{location.id} · {location.city} · {location.plots} parcelas</small></span><strong>{localSchedule.length} atividades</strong><button className="secondary-button" disabled={locked} onClick={() => openLayout(location, null, true)}>＋ Novo croqui</button><button className="danger-button" disabled={locked} onClick={() => confirmAction('Excluir ' + location.name + ' e todos os seus ensaios, atividades e registros?', () => onDeleteLocation(location.id))}>Excluir local</button></header><div className="managed-map-folders">{loadingMapFolders && <small>Carregando pastas dos croquis…</small>}{folders.map((snapshot) => { const mapId = getMapFolderId(snapshot); const name = getMapFolderName(snapshot); const folderTrials = trialList.filter((trial) => trial.locationId === location.id && trial.mapId === mapId); const mapRecords = activities.filter((item) => folderTrials.some((trial) => trial.id === item.trial)); return <article className="managed-map-folder" key={mapId}><header><span className="map-folder-icon" aria-hidden="true">📂</span><span className="map-folder-title"><b>{name}</b><small>{snapshot.fileName || 'Croqui por lista'} · {snapshot.savedAt ? new Date(snapshot.savedAt).toLocaleString('pt-BR') : 'Ainda sem alterações salvas'}</small></span><span className="map-folder-stats">{snapshot.plots?.length ?? 0} parcelas · {folderTrials.length} ensaios · {mapRecords.length} registros</span><button className="secondary-button" disabled={locked || !snapshot.plots?.length} onClick={() => openLayout(location, mapId)}>Abrir pasta</button><button className="secondary-button" disabled={!snapshot.plots?.length} onClick={() => void exportMapFolder(location, snapshot)}>Exportar Excel</button></header><div className="managed-trials map-folder-trials">{folderTrials.map((trial) => <div key={trial.id}><span><b>{trial.name}</b><small>{trial.id} · {trial.plots} parcelas · {schedule.filter((item) => item.trialId === trial.id).length} atividades</small></span><button className="danger-link" disabled={locked} onClick={() => confirmAction('Excluir o ensaio ' + trial.name + '? O planejamento e os registros vinculados também serão removidos.', () => onDeleteTrial(trial.id))}>Excluir ensaio</button></div>)}{folderTrials.length === 0 && <small>Nenhum ensaio vinculado a esta pasta.</small>}</div></article>; })}{!loadingMapFolders && !folders.length && <p className="empty-folder-copy">{localTrials.length ? 'Há ensaios vinculados ao local, mas nenhum croqui salvo neste navegador. Abra o local para carregar ou cadastrar um croqui.' : 'Nenhuma pasta de croqui criada neste local.'}</p>}</div></section>; })}{locationsList.length === 0 && <div className="empty-admin"><span>⌖</span><p>Nenhuma área finalizada pelo croqui.</p></div>}</article></section>{newAreaOpen && <NewAreaDialog harvestName={harvestName} onClose={() => setNewAreaOpen(false)} onSubmit={startArea} />}{layoutOpen && current && <FieldLayoutMap harvestId={harvestId} location={current} trials={trialList.filter((trial) => trial.locationId === current.id)} initialMapId={selectedMapId ?? undefined} createNewMap={createNewMap} onClose={() => { setLayoutOpen(false); setDraftLocation(null); setSelectedMapId(null); setCreateNewMap(false); }} onFinalize={(payload) => { onFinalize(payload); setSelectedLocationId(payload.location.id); setSelectedMapId(payload.mapId); window.setTimeout(() => void refreshMapFolders(), 0); if (!payload.continueEditing) { setLayoutOpen(false); setDraftLocation(null); } }} />}</>;
-}
 function ActivityTemplateManager({ templates, onChange }: { templates: ActivityTemplate[]; onChange: (templates: ActivityTemplate[]) => void }) {
   const categories = defaultActivityTemplates[0].categories;
   const blank: ActivityTemplate = { id: '', name: '', stream: 'field', stage: 'Perfilhamento', offset: 20, categories: [], enabled: true };
