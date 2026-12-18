@@ -56,7 +56,7 @@ export default function PhenologyProfiles() {
           <p><a href={wheatCycleSources.cultivars} target="_blank" rel="noreferrer">Embrapa · cultivares para o Sul</a> · <a href={wheatCycleSources.dryland} target="_blank" rel="noreferrer">Embrapa · BRS 404</a></p>
         </details>
         <button className="secondary-button" type="button" onClick={() => { setDraft({ ...draft, phases: reference.phases }); setMessage(''); }}>Carregar dias de referência</button>
-      </div>
+      </div>}
       {draft.phases.map((phase, index) => <div className="phenology-phase" key={index}>
         <label>Fase<input value={phase.name} required maxLength={100} onChange={(event) => patchPhase(index, { name: event.target.value })} /></label>
         <label>Dias após semeadura<input type="number" required min="0" max="1000" step="1" value={Number.isFinite(phase.day) ? phase.day : ''} onChange={(event) => patchPhase(index, { day: event.target.valueAsNumber })} /></label>
