@@ -45,11 +45,12 @@ assert.equal(normalizeRha('RHA IV'), 'RHA_4');
 assert.equal(normalizeRha('RHA II'), 'RHA_2');
 assert.equal(normalizeRha('VCU 3'), 'RHA_3');
 assert.equal(normalizeRha('Passo Fundo - RS'), undefined);
-for (const rha of ['I', 'II', 'III', 'IV']) {
+for (const [rha, heading, maturity] of [['I', 86, 148], ['II', 76, 137], ['III', 67, 121], ['IV', 61, 116]]) {
   const current = profileForRha(profiles, 'RHA ' + rha);
   assert.equal(current.region, 'RHA ' + rha);
   assert.equal(current.crop, 'Trigo');
-  assert.equal(phaseAtDay(current, 70), 'Espigamento');
+  assert.equal(phaseAtDay(current, heading), 'Espigamento');
+  assert.equal(current.phases.at(-1).day, maturity);
 }
 const soy = { id: 'soja-4', crop: 'Soja', region: 'RHA IV', phases: [{ name: 'Semeadura', day: 0 }] };
 assert.equal(profileForRha([...profiles, soy], 'RHA_4', soy.id).id, soy.id);

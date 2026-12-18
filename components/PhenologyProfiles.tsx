@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import { todayIso } from '../lib/dates';
 import { rhaName, rhas } from '../lib/rha';
-import { phenologyCalendar, phenologyStorageKey, readPhenologyProfiles, validPhenologyProfile, type PhenologyProfile } from '../lib/phenology';
+import { phenologyCalendar, phenologyStorageKey, readPhenologyProfiles, validPhenologyProfile, wheatCycleReference, wheatCycleSources, type PhenologyProfile } from '../lib/phenology';
 
 const blank = (): PhenologyProfile => ({ id: '', crop: '', region: '', phases: [{ name: 'Semeadura', day: 0 }] });
 
@@ -14,6 +14,7 @@ export default function PhenologyProfiles() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState(false);
   const selected = profiles.find((item) => item.id === draft.id);
+  const reference = draft.crop.trim().toLowerCase() === 'trigo' ? wheatCycleReference(draft.region) : undefined;
   const calendar = selected && sowing ? phenologyCalendar(sowing, selected) : [];
   const patchPhase = (index: number, patch: Partial<PhenologyProfile['phases'][number]>) =>
     setDraft((current) => ({ ...current, phases: current.phases.map((phase, i) => index === i ? { ...phase, ...patch } : phase) }));
@@ -23,7 +24,7 @@ export default function PhenologyProfiles() {
     try {
       const next = { ...draft, id: draft.id || crypto.randomUUID(), crop: draft.crop.trim(), region: rhaName(draft.region) || draft.region.trim(),
         phases: draft.phases.map((phase) => ({ ...phase, name: phase.name.trim() })) };
-      next.example = Boolean(selected?.example && JSON.stringify(next.phases) === JSON.stringify(selected.phases));
+      next.example = Boolean(reference && JSON.stringify(next.phases) === JSON.stringify(reference.phases));
       validPhenologyProfile(next, profiles);
       const updated = selected ? profiles.map((item) => item.id === next.id ? next : item) : [...profiles, next];
       localStorage.setItem(phenologyStorageKey, JSON.stringify(updated));
@@ -47,7 +48,15 @@ export default function PhenologyProfiles() {
           {draft.region && !rhaName(draft.region) && <option value={draft.region}>{draft.region} · perfil anterior</option>}
         </select></label>
       </div>
-      {selected?.example && <p>Os quatro RHAs começam com o mesmo calendário de referência editável. Ajuste os dias à cultivar, à época de semeadura e ao histórico de cada RHA.</p>}
+      {reference && <div className="farm-box">
+        <p>Valores em dias após a semeadura. A referência combina faixas do ZARC para trigo de sequeiro e exemplos de cultivares da Embrapa. As fases intermediárias são estimativas de planejamento.</p>
+        <details><summary>Referências e valores de {reference.region}</summary>
+          <ul>{reference.phases.map((phase) => <li key={phase.name}>{phase.name} · {phase.day} dias</li>)}</ul>
+          <p><a href={wheatCycleSources.south} target="_blank" rel="noreferrer">ZARC · RHA I e II</a> · <a href={wheatCycleSources.parana} target="_blank" rel="noreferrer">ZARC · RHA III</a> · <a href={wheatCycleSources.cerrado} target="_blank" rel="noreferrer">ZARC · RHA IV</a></p>
+          <p><a href={wheatCycleSources.cultivars} target="_blank" rel="noreferrer">Embrapa · cultivares para o Sul</a> · <a href={wheatCycleSources.dryland} target="_blank" rel="noreferrer">Embrapa · BRS 404</a></p>
+        </details>
+        <button className="secondary-button" type="button" onClick={() => { setDraft({ ...draft, phases: reference.phases }); setMessage(''); }}>Carregar dias de referência</button>
+      </div>
       {draft.phases.map((phase, index) => <div className="phenology-phase" key={index}>
         <label>Fase<input value={phase.name} required maxLength={100} onChange={(event) => patchPhase(index, { name: event.target.value })} /></label>
         <label>Dias após semeadura<input type="number" required min="0" max="1000" step="1" value={Number.isFinite(phase.day) ? phase.day : ''} onChange={(event) => patchPhase(index, { day: event.target.valueAsNumber })} /></label>
