@@ -75,7 +75,9 @@ export function phaseAtDay(profile: PhenologyProfile | undefined, days: number) 
 }
 
 export function phenologyCalendar(sowing: string, profile: PhenologyProfile) {
-  return profile.phases.map(({ name, day }) => ({ name, day, date: addDays(sowing, day) }));
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(sowing) || !Number.isFinite(Date.parse(sowing))) return [];
+  return profile.phases.filter(({ name, day }) => name.trim() && Number.isInteger(day) && day >= 0 && day <= 1000)
+    .map(({ name, day }) => ({ name, day, date: addDays(sowing, day) }));
 }
 
 const phaseKey = (name: string) => {
