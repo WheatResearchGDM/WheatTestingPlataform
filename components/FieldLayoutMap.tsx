@@ -32,6 +32,7 @@ import { parseLayout, stringifyLayout } from '../lib/layoutStorage';
 import { defaultTrialMapColor } from '../lib/trialMapColors';
 import { getMapFolderName } from '../lib/mapFolders';
 import { moveLayoutPlot } from '../lib/moveLayoutPlot';
+import { areaCategories } from '../lib/activityTemplates';
 
 const layoutTools = [
   { id: 'grade', label: 'Grade e ciclo', icon: 'M3 3h18v18H3zM3 9h18M3 15h18M9 3v18M15 3v18' },
@@ -51,7 +52,7 @@ function ToolIcon({ path }: { path: string }) {
 
 type LayoutTrial = { id: string; name: string; type: string; subtype?: string; plots: number };
 
-const defaultAreaTypes = ['Ensaios', 'Coleções', 'PDs', 'Founder', 'Segregantes', 'Ensaios de N', 'Ensaios de fungicida', 'Nursery', 'Multiqualidades', 'Outro'];
+const defaultAreaTypes = areaCategories;
 
 const palette = ['#1f77b4','#e07b39','#3f8f5b','#8d5bb4','#d5a021','#c44e52','#2f8f9d','#7a6b3a'];
 
@@ -115,7 +116,7 @@ function FitLayoutBounds({ positions, token }: { positions: Array<{ positions: [
   return null;
 }
 
-export default function FieldLayoutMap({ location, trials, harvestId, onClose, onFinalize, readOnly = false, initialMapId, createNewMap = false }: { location: { id: string; name: string; city: string; lat: number; lng: number; region?: string; rha?: string }; trials: LayoutTrial[]; harvestId: string; onClose: () => void; onFinalize?: (payload: LayoutFinalization) => void; readOnly?: boolean; initialMapId?: string; createNewMap?: boolean }) {
+export default function FieldLayoutMap({ location, trials, harvestId, onClose, onFinalize, readOnly = false, initialMapId, createNewMap = false, effectiveSowingDates }: { location: { id: string; name: string; city: string; lat: number; lng: number; region?: string; rha?: string }; trials: LayoutTrial[]; harvestId: string; onClose: () => void; onFinalize?: (payload: LayoutFinalization) => void; readOnly?: boolean; initialMapId?: string; createNewMap?: boolean; effectiveSowingDates?: Record<string, string> }) {
   const legacyStorageKey = `field-wheat-layout-${harvestId}-${location.id}`;
   const catalogKey = `field-wheat-layout-catalog-${harvestId}-${location.id}`;
   const defaults: LayoutSettings = { plotLength: 1, plotWidth: 6, gapLength: .1, gapWidth: 0, rotation: Number(localStorage.getItem('field-wheat-last-rotation') || 0), flipX: false, flipY: false, mapStyle: 'google', showPlotIds: false, center: [location.lat, location.lng], trialLabels: {}, trialVisibility: {} };
@@ -224,12 +225,12 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
   const locationRha = normalizeRha(location.rha) ?? normalizeRha(location.region);
   const [mapRha, setMapRha] = useState<RhaCode | undefined>(savedMetadata?.rha);
   const rha = locationRha ?? mapRha;
-  const [phenologyId, setPhenologyId] = useState(savedMetadata?.phenologyProfileId ?? '');
-  const regionalProfiles = phenologyProfiles.filter((profile) => normalizeRha(profile.region) === rha && Boolean(rha));
-  const phenologyProfile = profileForRha(phenologyProfiles, rha, phenologyId);
+  const phenologyProfile = profileForRha(phenologyProfiles, rha);
   const [folderName, setFolderName] = useState(savedMetadata?.mapName ?? '');
   const [customAreaType, setCustomAreaType] = useState('');
   const [plannedSowingDate, setPlannedSowingDate] = useState(savedMetadata?.plannedSowingDate ?? '');
+  const effectiveSowing = effectiveSowingDates?.[activeMapId];
+  const cycleStart = effectiveSowing || plannedSowingDate;
   const [detectionThreshold, setDetectionThreshold] = useState(savedMetadata?.detectionThreshold ?? 1);
 
   const generatedPlots = useMemo(() => {
@@ -373,7 +374,7 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
       const saved = new Date().toISOString();
       const category = customAreaType.trim() || areaType;
       const mapFolderName = folderName.trim() || primaryTrialName.trim() || category;
-      const metadata: AreaMetadata = { city: city.trim(), areaType: category, plannedSowingDate, detectionThreshold, mapId: activeMapId, mapName: mapFolderName, trialName: primaryTrialName.trim(), rha, phenologyProfileId: phenologyProfile?.id };
+      const metadata: AreaMetadata = { city: city.trim(), areaType: category, plannedSowingDate, detectionThreshold, mapId: activeMapId, mapName: mapFolderName, trialName: primaryTrialName.trim(), rha };
       const prepared = prepareLayout(importedPlots ?? [], allocations, defaultTrialName);
       const settings = { ...currentSettings(), trialLabels: { ...trialLabels, ...Object.fromEntries(prepared.allocations.map((item) => [item.id, item.name])) } };
       const snapshot: LayoutSnapshot = { plots: prepared.plots, fileName, savedAt: saved, settings, allocations: prepared.allocations, plotIssues, plotHistory, trialHistory, metadata };
@@ -392,7 +393,7 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
         const id = plot.allocationId ?? plot.trialId;
         if (!firstCoordinates.has(id) && allocationStarts.get(id) === plot.plotId && polygons[index]) firstCoordinates.set(id, polygons[index].plotCenter);
       });
-      const payload: LayoutFinalization = { storageUpdates, continueEditing: true, mapId: activeMapId, mapName: mapFolderName, location: { ...location, rha, region: rha, city: city.trim(), lat: center[0], lng: center[1] }, areaType: category, plannedSowingDate, fileName, allocations: prepared.allocations.map((allocation) => ({ ...allocation, firstPlotCoordinate: firstCoordinates.get(allocation.id) ?? center })), plots: prepared.plots, plotIssues, trialHistory, phenologyProfile };
+      const payload: LayoutFinalization = { storageUpdates, continueEditing: true, mapId: activeMapId, mapName: mapFolderName, location: { ...location, rha, region: rha, city: city.trim(), lat: center[0], lng: center[1] }, areaType: category, plannedSowingDate, fileName, allocations: prepared.allocations.map((allocation) => ({ ...allocation, firstPlotCoordinate: firstCoordinates.get(allocation.id) ?? center })), plots: prepared.plots, plotIssues, trialHistory };
       const usage = await writeMapCatalog(harvestId, location.id, nextLayouts);
       try {
         if (onFinalize) onFinalize(payload);
@@ -408,7 +409,7 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
       // Keep the editor open; save actions remain in the fixed toolbar.
       if (startNew) {
         setMoveRequest(0);
-        setPrimaryTrialName(''); setGridBounds(undefined); setTool('grade'); setMapRha(undefined); setPhenologyId(''); setTrialHistory({}); setIssueTrialId(''); setIssueScope('plot');
+        setPrimaryTrialName(''); setGridBounds(undefined); setTool('grade'); setMapRha(undefined); setTrialHistory({}); setIssueTrialId(''); setIssueScope('plot');
         workbookRef.current = null; setSheetNames([]); setSheetName(''); setActiveMapId('mapa-' + Date.now()); setSavedSnapshot(null); setImportedPlots([]); setFileName(''); setAllocations([]); setPlotIssues({}); setPlotHistory({}); setTrialLabels({}); setTrialVisibility({}); setSelectedPlotId(''); setSavedAt(''); setFolderName('Croqui ' + (nextLayouts.length + 1)); setImportStatus('Mapa anterior salvo. Carregue as parcelas do próximo mapa.');
       }
       setIsEditing(true);
@@ -420,7 +421,6 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
     const settings = { ...defaults, ...(snapshot?.settings ?? {}) };
     setPrimaryTrialName(snapshot?.metadata?.trialName ?? snapshot?.allocations?.find((item) => item.id === categoryAllocationId)?.name ?? '');
     setMapRha(snapshot?.metadata?.rha);
-    setPhenologyId(snapshot?.metadata?.phenologyProfileId ?? '');
     setTrialHistory(snapshot?.trialHistory ?? {}); setIssueScope('plot'); setIssueTrialId('');
     setImportedPlots(snapshot?.plots ?? []); setGridBounds(settings.gridBounds); clearAllocationEditor();
     if (snapshot?.plots?.length) setFitBoundsToken((current) => current + 1);
@@ -581,14 +581,13 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
                 {rhas.map(({ code, label }) => <option value={code} key={code}>{label}</option>)}
               </select></label>
               {locationRha && <small className="layout-help">RHA do local selecionado.</small>}
-              <label>Perfil fenológico<select value={phenologyProfile?.id ?? ''} disabled={!isEditing || importing || !rha} onChange={(event) => setAndDirty(() => setPhenologyId(event.target.value))}>
-                {!rha && <option value={phenologyProfile?.id ?? ''}>Selecione o RHA</option>}
-                {regionalProfiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.crop} · {rhaName(profile.region)}</option>)}
-              </select></label>
+              {rha && <small className="layout-help">O ciclo usa os dias configurados para {rhaName(rha)}.</small>}
               <label>Data prevista de semeadura<input disabled={!isEditing} type="date" value={plannedSowingDate} onChange={(event) => setAndDirty(() => setPlannedSowingDate(event.target.value))} /></label>
+              {effectiveSowing ? <p>Plantio efetivo · {effectiveSowing.split('-').reverse().join('/')}</p> :
+                <small className="layout-help">A data efetiva de plantio é informada no Registro operacional.</small>}
               {phenologyProfile?.example && <small className="layout-help">Estimativas regionais editáveis em Gerenciamento → Ciclo fenológico.</small>}
-              {phenologyProfile && plannedSowingDate && <details><summary>Datas fenológicas previstas</summary><dl className="layout-phenology-dates">
-                {phenologyCalendar(plannedSowingDate, phenologyProfile).map((phase) => <div key={phase.name}><dt>{phase.name}</dt><dd>{phase.date.split('-').reverse().join('/')}</dd></div>)}
+              {phenologyProfile && cycleStart && <details><summary>Datas fenológicas previstas</summary><dl className="layout-phenology-dates">
+                {phenologyCalendar(cycleStart, phenologyProfile).map((phase) => <div key={phase.name}><dt>{phase.name}</dt><dd>{phase.date.split('-').reverse().join('/')}</dd></div>)}
               </dl></details>}
             </div>
             {duplicateIds.length > 0 && !ignoreDuplicates && <section className="duplicate-warning" role="status"><b>PlotIDs repetidos: {duplicateIds.slice(0, 10).join(', ')}{duplicateIds.length > 10 ? '…' : ''}</b><p>Você pode continuar. As ocorrências fora da mesma sequência são identificadas pela posição no croqui.</p><button type="button" onClick={() => setIgnoreDuplicates(true)}>Ignorar aviso</button></section>}

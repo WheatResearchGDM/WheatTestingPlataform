@@ -88,7 +88,7 @@ export async function buildCroquiWorkbook({ harvestId, harvestName, location, tr
   colors.set('PULV', '#313131'); colors.set('LNX', '#d7b229');
   const info = addSheet(book, 'Identificação', [...managementId, 'safra', 'programa', 'local', 'municipio', 'rha', 'croqui', 'tipo', 'arquivo_origem', 'semeadura_prevista', 'latitude', 'longitude', 'parcelas']);
   append(info, [harvestId, location.id, mapId, 1, harvestName, location.program, location.name, location.city,
-    rhaName(snapshot.metadata?.rha ?? location.rha ?? location.region), getMapFolderName(snapshot), snapshot.metadata?.areaType,
+    rhaName(location.rha) || rhaName(location.region) || rhaName(snapshot.metadata?.rha), getMapFolderName(snapshot), snapshot.metadata?.areaType,
     snapshot.fileName, snapshot.metadata?.plannedSowingDate, snapshot.settings?.center?.[0] ?? location.lat,
     snapshot.settings?.center?.[1] ?? location.lng, trials.reduce((sum, trial) => sum + trial.plots, 0)]);
   const help = book.addWorksheet('Instruções');
@@ -210,20 +210,21 @@ export async function exportSiteWorkbook(scope: WorkbookScope, summary: NetworkS
   await writeWorkbook(book, location.id + '_gerenciamento');
 }
 
-function readRows(sheet: Worksheet | undefined, columns: string[]) {
+function readRows(sheet: Worksheet | undefined, columns: string[], optional: string[] = []) {
   if (!sheet) return [];
   if (sheet.rowCount > 100001) throw new Error('A aba ' + sheet.name + ' ultrapassa 100.000 registros.');
   const header = sheet.getRow(1);
   const positions = columns.map((key) => {
     const matches = Array.from({ length: header.cellCount }, (_, index) => index + 1)
       .filter((index) => spreadsheetText(header.getCell(index)).toLowerCase() === key);
+    if (!matches.length && optional.includes(key)) return 0;
     if (matches.length !== 1) throw new Error('Confira a coluna ' + key + ' na aba ' + sheet.name + '.');
     return matches[0];
   });
   const rows: Record<string, string>[] = [];
   sheet.eachRow((row, index) => {
     if (index === 1) return;
-    const fields = positions.map((col) => spreadsheetText(row.getCell(col)));
+    const fields = positions.map((col) => col ? spreadsheetText(row.getCell(col)) : '');
     if (fields.some(Boolean)) rows.push(Object.fromEntries(columns.map((key, i) => [key, fields[i]])));
   });
   return rows;
@@ -238,8 +239,8 @@ export async function readCroquiWorkbook(file: Pick<File, 'name' | 'arrayBuffer'
   }
   const plans = readRows(book.getWorksheet('Planejamento'), planColumns);
   const visits: ManagementEdits['visits'] = [
-    ...readRows(book.getWorksheet('Registro de campo'), visitColumns).map((row) => ({ row, stream: 'field' as const })),
-    ...readRows(book.getWorksheet('Registro operacional'), visitColumns).map((row) => ({ row, stream: 'operational' as const })),
+    ...readRows(book.getWorksheet('Registro de campo'), visitColumns, ['data_plantio']).map((row) => ({ row, stream: 'field' as const })),
+    ...readRows(book.getWorksheet('Registro operacional'), visitColumns, ['data_plantio']).map((row) => ({ row, stream: 'operational' as const })),
   ];
   if (!plans.length && !visits.length) throw new Error('A planilha está sem registros ou planejamento para atualizar.');
   return { plans, visits };

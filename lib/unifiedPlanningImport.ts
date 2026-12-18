@@ -1,7 +1,6 @@
 import type { Activity, HarvestSnapshot, NetworkLocation, PlannedActivity, Trial } from '../domain/types';
-import { addDays } from './dates';
 import { mergeRows, spreadsheetDate, unifiedRowKey, unifiedRowType, validateUnifiedSheet } from './managementSheet';
-import { phaseDay, profileForRha, type PhenologyProfile } from './phenology';
+import { expectedMaturityDate, profileForRha, type PhenologyProfile } from './phenology';
 import { normalizeRha } from './rha';
 
 type Row = Record<string, unknown>;
@@ -62,9 +61,8 @@ export function buildUnifiedImport(rows: Row[], current: HarvestSnapshot, contex
     const sowing = spreadsheetDate(row.data_semeadura_prevista) || spreadsheetDate(row.data_semeadura) ||
       previous?.sowing || spreadsheetDate(row.data_prevista) || spreadsheetDate(row.data_realizada);
     if (!sowing) throw new Error('Informe a semeadura prevista do ensaio ' + id + '.');
-    const phenology = previous?.phenology ?? profileForRha(context.profiles, location.rha);
-    const harvest = spreadsheetDate(row.data_colheita_prevista) ||
-      (previous?.sowing === sowing ? previous.harvest : addDays(sowing, phaseDay(phenology, 'Maturidade') ?? 120));
+    const phenology = profileForRha(context.profiles, location.rha);
+    const harvest = spreadsheetDate(row.data_colheita_prevista) || expectedMaturityDate(sowing, phenology) || previous?.harvest || '';
     const trial: Trial = {
       ...previous, id, locationId: location.id, name: value(row, 'ensaio_nome') || previous?.name || id,
       type: value(row, 'grupo') || previous?.type || 'Outro', subtype: value(row, 'subtipo_ensaio') || previous?.subtype,

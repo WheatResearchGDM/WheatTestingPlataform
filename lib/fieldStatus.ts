@@ -1,5 +1,6 @@
 import type { Activity, PlannedActivity, Trial } from '../domain/types';
 import { macroGroupFor } from './trialGroups';
+import { spreadsheetDate } from './managementSheet';
 
 export function activityAppliesToTrial(activity: Activity, trial: Trial) {
   if (activity.trial === trial.id) return true;
@@ -13,11 +14,29 @@ function isOperational(activity: Activity, plan?: PlannedActivity) {
   const stream = activity.stream ?? activity.details?.fluxo;
   return stream ? stream === 'operational' : /seme|plantio|fungic|herbic|pulver|adub|fertiliz|colhe|irrig|aplica/i.test(plan?.activity ?? '');
 }
+export function isMainSowing(plan?: Pick<PlannedActivity, 'activity' | 'activityTemplateId'> | null) {
+  return Boolean(plan && plan.activityTemplateId !== 'op-fill-sowing' &&
+    (plan.activityTemplateId === 'op-sowing' || /semeadura|plantio/i.test(plan.activity)) && !/enchimento/i.test(plan.activity));
+}
+
 export function actualSowingDate(trial: Trial, activities: Activity[], schedule: PlannedActivity[]) {
-  return activities.filter((activity) => {
-    const plan = schedule.find((item) => item.id === activity.plannedId);
-    return plan?.activityTemplateId !== 'op-fill-sowing' && !/plantio do enchimento/i.test(plan?.activity ?? '') && isOperational(activity, plan) && activity.macroStage === 'Semeadura' && activity.details?.condicao_operacao !== 'Não executado' && activityAppliesToTrial(activity, trial);
-  }).map((activity) => /^\d{4}-/.test(activity.date) ? activity.date : activity.date.split('/').reverse().join('-')).sort()[0];
+  let latestId = -Infinity;
+  let confirmed = '';
+  let legacy = '';
+  for (const activity of activities) {
+    if (activity.macroStage !== 'Semeadura' || activity.details?.condicao_operacao === 'Não executado') continue;
+    const plan = activity.plannedId ? schedule.find((item) => item.id === activity.plannedId) : undefined;
+    if (!isOperational(activity, plan) || plan?.activityTemplateId === 'op-fill-sowing' || /plantio do enchimento/i.test(plan?.activity ?? activity.type ?? '')) continue;
+    if (activity.plantingDate) {
+      const sameArea = activity.locationId === trial.locationId && (activity.plantingMapId ? activity.plantingMapId === trial.mapId : (activity.plantingTrialId ?? activity.trial) === trial.id);
+      const date = spreadsheetDate(activity.plantingDate);
+      if (sameArea && date && activity.id >= latestId) { latestId = activity.id; confirmed = date; }
+    } else if (activityAppliesToTrial(activity, trial)) {
+      const date = spreadsheetDate(activity.date);
+      if (date && (!legacy || date < legacy)) legacy = date;
+    }
+  }
+  return confirmed || legacy || undefined;
 }
 export function isTrialHarvested(trial: Trial, activities: Activity[], schedule: PlannedActivity[] = []) {
   return activities.some((activity) => isOperational(activity, schedule.find((plan) => plan.id === activity.plannedId)) && activity.macroStage === 'Colheita' && activity.details?.condicao_operacao !== 'Não executado' && activityAppliesToTrial(activity, trial));

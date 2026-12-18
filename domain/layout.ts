@@ -1,4 +1,3 @@
-import type { PhenologyProfile } from '../lib/phenology';
 import type { RhaCode } from '../lib/rha';
 
 export type LayoutPlot = { plotId: string; row: number; col: number; colSpan?: number; genotype: string; genealogy?: string; trialId: string; sourceTrialId?: string; allocationId?: string; excelColor?: string };
@@ -18,5 +17,5 @@ export type AreaMetadata = { city: string; areaType: string; plannedSowingDate: 
 
 export type LayoutSnapshot = { plots: LayoutPlot[] | null; fileName: string; savedAt: string; settings?: Partial<LayoutSettings>; allocations?: TrialAllocation[]; plotIssues?: Record<string, PlotIssue>; plotHistory?: Record<string, PlotHistoryEntry[]>; trialHistory?: Record<string, PlotHistoryEntry[]>; metadata?: AreaMetadata };
 
-export type LayoutFinalization = { storageUpdates?: Record<string, string | null>; continueEditing?: boolean; preservePlanDates?: boolean; mapId: string; mapName: string; location: { id: string; name: string; city: string; lat: number; lng: number; region?: string; rha?: string }; areaType: string; plannedSowingDate: string; fileName: string; allocations: Array<TrialAllocation & { firstPlotCoordinate: [number, number] }>; plots: LayoutPlot[]; plotIssues: Record<string, PlotIssue>; trialHistory?: Record<string, PlotHistoryEntry[]>; phenologyProfile?: PhenologyProfile };
+export type LayoutFinalization = { storageUpdates?: Record<string, string | null>; continueEditing?: boolean; preservePlanDates?: boolean; mapId: string; mapName: string; location: { id: string; name: string; city: string; lat: number; lng: number; region?: string; rha?: string }; areaType: string; plannedSowingDate: string; fileName: string; allocations: Array<TrialAllocation & { firstPlotCoordinate: [number, number] }>; plots: LayoutPlot[]; plotIssues: Record<string, PlotIssue>; trialHistory?: Record<string, PlotHistoryEntry[]> };
 

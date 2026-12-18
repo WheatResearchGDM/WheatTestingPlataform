@@ -10,6 +10,10 @@ const { readExcelWorkbook } = load('lib/readExcelWorkbook.ts');
 const { parsePlantingSheet } = load('lib/plantingImport.ts');
 const { summarizeNetwork, meanQuality } = load('lib/networkSummary.ts');
 const { applyManagementEdits, planRow } = load('lib/managementRecords.ts');
+const { actualSowingDate } = load('lib/fieldStatus.ts');
+const { profileForRha, readPhenologyProfiles } = load('lib/phenology.ts');
+const { harvestSeed } = load('lib/harvestSeed.ts');
+const { activityTemplateOffset, templateApplies, toggleTemplateCategory } = load('lib/activityTemplates.ts');
 const { buildCroquiWorkbook, readCroquiWorkbook } = load('lib/siteWorkbook.ts');
 
 async function run() {
@@ -50,7 +54,7 @@ async function run() {
   const location = { id: 'A', name: 'Local A', city: 'Coxilha - RS', region: 'RHA_1', program: 'U', lat: -28, lng: -52, trials: 2, plots: 30002, status: 'ok' };
   const trial = { id: 'T', mapId: 'M', locationId: 'A', name: 'Ensaio A', plots: 30000, priority: 'Normal', owner: 'Equipe', sowing: '2026-06-01', type: 'Ensaios' };
   const other = { ...trial, id: 'T2', mapId: 'M2', plots: 2 };
-  const plan = { id: 'P', trialId: 'T', activity: 'Visita de campo', category: 'Perfilhamento', start: '2026-06-20', end: '2026-06-20', status: 'Planejado', owner: 'Equipe', notes: '', version: 1 };
+  const plan = { id: 'P', trialId: 'T', activity: 'Visita de campo', originalStart: '2026-06-20', originalEnd: '2026-06-20', category: 'Perfilhamento', start: '2026-06-20', end: '2026-06-20', status: 'Planejado', owner: 'Equipe', notes: '', version: 1 };
   const current = { locations: [location], trials: [trial, other], schedule: [plan], activities: [], source: [], updatedAt: '' };
   const row = { ensaio_codigo: 'T', data_realizada: '04/06/2026', etapa: 'Semeadura', atividade: 'Operação de plantio', resumo: 'Plantio concluído', agravante: 'Linha entupida', descricao_agravante: 'Uma parcela', nota_qualidade: '90', penalidade: '3', plotids: '1', condicao: 'Executado' };
   const edits = { plans: [], visits: [{ row, stream: 'operational' }] };
@@ -66,6 +70,33 @@ async function run() {
   assert.equal(summary.country.records, 1);
   assert.equal(meanQuality(summary.country), 82);
   assert.equal(summary.maps.find((map) => map.id === 'M2').records, 0);
+  const regional = profileForRha(readPhenologyProfiles(), 'RHA I');
+  const wheat = { ...trial, phenology: regional };
+  const sibling = { ...wheat, id: 'T3' };
+  const dated = { ...edits, visits: [{ stream: 'operational', row: { ...row,
+    data_realizada: '08/06/2026', data_plantio: '04/06/2026', abrangencia: 'Croqui inteiro' } }] };
+  const recorded = applyManagementEdits({ ...current, trials: [wheat, other, sibling] }, 'A', 'M', dated, 1000);
+  assert.equal(recorded.activities[0].date, '2026-06-08');
+  assert.equal(actualSowingDate(sibling, recorded.activities, recorded.schedule), '2026-06-04');
+  assert.equal(actualSowingDate(other, recorded.activities, recorded.schedule), undefined);
+  assert.equal(recorded.schedule[0].start, '2026-06-23');
+  assert.equal(recorded.trials[0].harvest, '2026-10-30');
+  assert.throws(() => applyManagementEdits(current, 'A', 'M', { plans: [], visits: [{ stream: 'operational', row: { ...row, data_plantio: '05/06/2026' } }] }, 1000), /data de plantio/);
+  const alternate = { ...regional, id: 'milho-i', crop: 'Milho', phases: [{ name: 'Maturidade', day: 10 }] };
+  assert.equal(profileForRha([alternate], 'RHA I').crop, 'Trigo');
+  assert.equal(profileForRha([alternate], 'Sul'), undefined);
+  const standard = { applicable: true, enabled: true, categories: ['*'], stage: 'Espigamento', offset: -5, timing: 'fromStage' };
+  assert.equal(activityTemplateOffset(standard, regional), 81);
+  assert.equal(templateApplies(toggleTemplateCategory(standard, 'Ensaios', false), 'Ensaios'), false);
+  assert.equal(templateApplies(toggleTemplateCategory(standard, 'Ensaios', false), 'Coleções'), true);
+  const seed = harvestSeed({ ...recorded, locations: [location, { ...location, id: 'B' }] }, ['A'], 'Safra 2027', false, '2026-12-18');
+  assert.equal(seed.locations.length, 1);
+  assert.equal(seed.locations[0].lat, location.lat);
+  assert.equal(seed.trials.length, 0);
+  assert.equal(seed.activities.length, 0);
+  const copied = harvestSeed(recorded, ['A'], 'Safra 2027', true, '2026-12-18');
+  assert.equal(copied.schedule[0].start, plan.start);
+  assert.equal(copied.trials[0].mapId, undefined);
   const snapshot = { metadata: { mapId: 'M', mapName: 'Croqui A' }, plots: [{ ...plots[0], colSpan: 2 }], fileName: 'origem.xlsx', savedAt: '2026-06-01' };
   const workbook = await buildCroquiWorkbook({ harvestId: '2026', harvestName: 'Safra 2026', location, trials: [trial], schedule: result.schedule, records: result.activities, snapshot });
   assert.equal(workbook.getWorksheet('Identificação').getCell('C2').value, 'M');

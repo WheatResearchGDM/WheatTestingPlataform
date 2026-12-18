@@ -18,8 +18,8 @@ import { plotCellKey } from '../lib/plotIdentity';
 import { applySpreadsheetData, plotSpreadsheetInfo, spreadsheetTargets } from '../lib/plotSpreadsheetApply';
 import { projectLayoutPlots } from '../lib/layoutGeometry';
 import { prepareLayout } from '../lib/prepareLayout';
-import { profileForRha, readPhenologyProfiles } from '../lib/phenology';
 import { normalizeRha, rhaName, rhas } from '../lib/rha';
+import { actualSowingDate } from '../lib/fieldStatus';
 import { recordsForTrials, type NetworkSummary } from '../lib/networkSummary';
 import { exportCroquiWorkbook, exportSiteWorkbook, readCroquiWorkbook } from '../lib/siteWorkbook';
 import type { ManagementEdits } from '../lib/managementRecords';
@@ -116,6 +116,15 @@ export default function MapManagementWorkspace({ harvestId, harvestName, summary
   const mapId = selectedSnapshot ? getMapFolderId(selectedSnapshot) : selectedMapId;
   const mapTrials = useMemo(() => trials.filter((trial) => trial.locationId === selectedLocation?.id && trial.mapId === mapId), [trials, selectedLocation?.id, mapId]);
   const localTrials = useMemo(() => trials.filter((trial) => trial.locationId === selectedLocation?.id), [trials, selectedLocation?.id]);
+  const effectiveSowingDates = useMemo(() => {
+    const dates: Record<string, string> = {};
+    for (const trial of localTrials) {
+      if (!trial.mapId) continue;
+      const sowing = actualSowingDate(trial, activities, schedule);
+      if (sowing && (!dates[trial.mapId] || sowing < dates[trial.mapId])) dates[trial.mapId] = sowing;
+    }
+    return dates;
+  }, [localTrials, activities, schedule]);
   const mapTrialIds = useMemo(() => new Set(mapTrials.map((trial) => trial.id)), [mapTrials]);
   const trialCountsByLocation = useMemo(() => trials.reduce((counts, trial) => counts.set(trial.locationId, (counts.get(trial.locationId) ?? 0) + 1), new Map<string, number>()), [trials]);
   const filteredTrials = useMemo(() => mapTrials.filter((trial) => {
@@ -248,10 +257,9 @@ export default function MapManagementWorkspace({ harvestId, harvestName, summary
       if (updated.groupingChanged) {
         const { metadata, settings = {} } = sourceSnapshot;
         const rha = normalizeRha(selectedLocation.rha) ?? normalizeRha(selectedLocation.region) ?? metadata?.rha;
-        const profile = profileForRha(readPhenologyProfiles(), rha, metadata?.phenologyProfileId);
         const areaType = metadata?.areaType || 'Ensaios';
         const prepared = prepareLayout(updated.plots, updated.allocations, metadata?.trialName || areaType);
-        const snapshot = { ...next, ...prepared, metadata: metadata && { ...metadata, rha, phenologyProfileId: profile?.id }, settings: { ...settings,
+        const snapshot = { ...next, ...prepared, metadata: metadata && { ...metadata, rha, phenologyProfileId: undefined }, settings: { ...settings,
           trialLabels: { ...settings.trialLabels, ...Object.fromEntries(prepared.allocations.map((item) => [item.id, item.name])) } } };
         const sowing = metadata?.plannedSowingDate || mapTrials.find((trial) => trial.sowing)?.sowing || '';
         const date = Date.parse(sowing + 'T12:00:00Z');
@@ -275,7 +283,6 @@ export default function MapManagementWorkspace({ harvestId, harvestName, summary
           areaType, plannedSowingDate: sowing, fileName: snapshot.fileName,
           allocations: prepared.allocations.map((item) => ({ ...item, firstPlotCoordinate: coordinates.get(item.id) ?? center })),
           plots: prepared.plots, plotIssues: snapshot.plotIssues ?? {}, trialHistory: snapshot.trialHistory,
-          phenologyProfile: profile,
         };
         await persistSnapshot(snapshot, planning, sourceSnapshot.savedAt);
         setFocusedTrialId('');
@@ -463,6 +470,6 @@ export default function MapManagementWorkspace({ harvestId, harvestName, summary
         </>}
       </>}</div>
     </div>
-    {editorOpen && selectedLocation && <div className="map-workspace-editor"><FieldLayoutMap harvestId={harvestId} location={selectedLocation} trials={trials.filter((trial) => trial.locationId === selectedLocation.id)} initialMapId={createNewMap ? undefined : mapId} createNewMap={createNewMap} onClose={() => { setEditorOpen(false); setCreateNewMap(false); }} onFinalize={(payload) => { onFinalize(payload); setSelectedMapId(payload.mapId); setFolderVersion((value) => value + 1); }} /></div>}
+    {editorOpen && selectedLocation && <div className="map-workspace-editor"><FieldLayoutMap harvestId={harvestId} location={selectedLocation} trials={trials.filter((trial) => trial.locationId === selectedLocation.id)} initialMapId={createNewMap ? undefined : mapId} createNewMap={createNewMap} effectiveSowingDates={effectiveSowingDates} onClose={() => { setEditorOpen(false); setCreateNewMap(false); }} onFinalize={(payload) => { onFinalize(payload); setSelectedMapId(payload.mapId); setFolderVersion((value) => value + 1); }} /></div>}
   </section>;
 }
