@@ -1,5 +1,6 @@
 import type { LayoutSnapshot } from '../domain/layout';
 import { isUtilityId } from './layoutValidation';
+import { downloadFile } from './fileDownload';
 
 const headers = ['PlotID', 'Ensaio', 'ROW', 'COL', 'Genótipo', 'Pedigree', 'Observações'];
 const widths = [18, 28, 10, 10, 28, 34, 48];
@@ -27,11 +28,7 @@ export async function buildPlotTemplate(snapshot: Pick<LayoutSnapshot, 'plots' |
 
 export async function downloadPlotTemplate(snapshot: Pick<LayoutSnapshot, 'plots' | 'allocations' | 'settings'>, mapName: string) {
   const buffer = await buildPlotTemplate(snapshot);
-  const url = URL.createObjectURL(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-  const link = document.createElement('a');
-  link.href = url;
+  const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   const name = mapName.replace(/[^\p{L}\p{N}-]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 90);
-  link.download = 'modelo-plots-' + (name || 'croqui') + '.xlsx';
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  downloadFile('modelo-plots-' + (name || 'croqui') + '.xlsx', blob);
 }

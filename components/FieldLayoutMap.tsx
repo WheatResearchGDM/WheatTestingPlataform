@@ -12,7 +12,8 @@ import { projectLayoutPlots, trialSilhouettes } from '../lib/layoutGeometry';
 import PlotDataCard from './PlotDataCard';
 import { duplicatePlotIds, plotCellKey, plotIssueFor } from '../lib/plotIdentity';
 import { linkSpreadsheetToPlots } from '../lib/plotSpreadsheetClient';
-import { applySpreadsheetData, spreadsheetTargets } from '../lib/plotSpreadsheetApply';
+import { applySpreadsheetData, plotSpreadsheetInfo, spreadsheetTargets } from '../lib/plotSpreadsheetApply';
+import { downloadFile } from '../lib/fileDownload';
 import { carryPlotRecords, retainedAllocations } from '../lib/layoutRevision';
 import { downloadOccurrenceWorkbook, trialIssuesFor } from '../lib/mapOccurrences';
 import { phenologyCalendar, profileForRha, readPhenologyProfiles } from '../lib/phenology';
@@ -327,7 +328,12 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
       const settings = { ...currentSettings(), trialLabels: { ...trialLabels, ...Object.fromEntries(prepared.allocations.map((item) => [item.id, item.name])) } };
       const snapshot: LayoutSnapshot = { plots: prepared.plots, fileName, savedAt: saved, settings, allocations: prepared.allocations, plotIssues, plotHistory, trialHistory, metadata };
       validateLayout(snapshot);
-      const nextLayouts = [...savedLayouts.filter((item) => item.metadata?.mapId !== activeMapId), snapshot];
+      const previousCatalog = await readMapCatalog<LayoutSnapshot[]>(harvestId, location.id) ?? savedLayouts;
+      const previous = previousCatalog.find((item) => (item.metadata?.mapId ?? 'mapa-1') === activeMapId);
+      if ((previous?.savedAt ?? '') !== (savedSnapshot?.savedAt ?? '')) {
+        throw new Error('O croqui foi alterado em outra sessão. Reabra a versão salva antes de editar.');
+      }
+      const nextLayouts = [...previousCatalog.filter((item) => (item.metadata?.mapId ?? 'mapa-1') !== activeMapId), snapshot];
       const nextTypes = areaTypes.includes(category) ? areaTypes : [...areaTypes, category];
       const storageUpdates = { [catalogKey]: stringifyLayout(mapCatalogIndex(nextLayouts)), [legacyStorageKey]: null, 'field-wheat-area-types-v1': JSON.stringify(nextTypes) };
       const allocationStarts = new Map(prepared.allocations.map((allocation) => [allocation.id, allocation.startPlotId]));
@@ -338,8 +344,13 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
       });
       const payload: LayoutFinalization = { storageUpdates, continueEditing: true, mapId: activeMapId, mapName: mapFolderName, location: { ...location, rha, region: rha, city: city.trim(), lat: center[0], lng: center[1] }, areaType: category, plannedSowingDate, fileName, allocations: prepared.allocations.map((allocation) => ({ ...allocation, firstPlotCoordinate: firstCoordinates.get(allocation.id) ?? center })), plots: prepared.plots, plotIssues, trialHistory, phenologyProfile };
       const usage = await writeMapCatalog(harvestId, location.id, nextLayouts);
-      writeStorageBatch(storageUpdates);
-      if (onFinalize) onFinalize(payload);
+      try {
+        if (onFinalize) onFinalize(payload);
+        else writeStorageBatch(storageUpdates);
+      } catch (error) {
+        await writeMapCatalog(harvestId, location.id, previousCatalog);
+        throw error;
+      }
       setMapUsage(usage);
       setImportedPlots(prepared.plots); setAllocations(prepared.allocations); setTrialLabels(settings.trialLabels);
       setSavedLayouts(nextLayouts); setSavedSnapshot(snapshot); setSavedAt(saved); setDirty(false); setAreaTypes(nextTypes); setAreaType(category); setCustomAreaType('');
@@ -456,9 +467,8 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
     return '#2e73b8';
   }
   function exportGeoJson() {
-    const features = polygons.filter(({ plot }) => trialVisibility[plot.trialId] !== false).map(({ plot, positions }) => ({ type: 'Feature', properties: { parcela: plot.plotId, ensaio: plot.trialId, nome_ensaio: trialName(plot.trialId), genotipo: plot.genotype, linha: plot.row, coluna: plot.col, ocorrencia_tipo: plotIssueFor(plotIssues, plot)?.kind ?? '', ocorrencia: plotIssueFor(plotIssues, plot)?.note ?? '', genotipo_substituto: plotIssueFor(plotIssues, plot)?.replacementGenotype ?? '' }, geometry: { type: 'Polygon', coordinates: [[...positions.map(([lat,lng]) => [Number(lng.toFixed(7)),Number(lat.toFixed(7))]), [Number(positions[0][1].toFixed(7)),Number(positions[0][0].toFixed(7))]]] } }));
-    const url = URL.createObjectURL(new Blob([JSON.stringify({ type:'FeatureCollection', features })], { type:'application/geo+json' }));
-    const link = document.createElement('a'); link.href = url; link.download = `croqui-${location.id}.geojson`; link.click(); URL.revokeObjectURL(url);
+    const features = polygons.filter(({ plot }) => trialVisibility[plot.trialId] !== false).map(({ plot, positions }) => ({ type: 'Feature', properties: { parcela: plot.plotId, ensaio: plot.trialId, nome_ensaio: trialName(plot.trialId), genotipo: plot.genotype, pedigree: plot.genealogy ?? '', rha: rhaName(rha), linha: plot.row, coluna: plot.col, dados_plot: Object.fromEntries(plotSpreadsheetInfo(plotHistory[plotCellKey(plot)]).fields), ocorrencia_tipo: plotIssueFor(plotIssues, plot, inheritedIssues.get(plot.allocationId ?? plot.trialId))?.kind ?? '', ocorrencia: plotIssueFor(plotIssues, plot, inheritedIssues.get(plot.allocationId ?? plot.trialId))?.note ?? '', genotipo_substituto: plotIssueFor(plotIssues, plot)?.replacementGenotype ?? '' }, geometry: { type: 'Polygon', coordinates: [[...positions.map(([lat,lng]) => [Number(lng.toFixed(7)),Number(lat.toFixed(7))]), [Number(positions[0][1].toFixed(7)),Number(positions[0][0].toFixed(7))]]] } }));
+    downloadFile('croqui-' + location.id + '.geojson', new Blob([JSON.stringify({ type: 'FeatureCollection', features })], { type: 'application/geo+json' }));
   }
 
   function requestClose() { if (isSaving) return; if ((dirty || movePending) && !window.confirm('Fechar sem salvar as alterações do mapa?')) return; onClose(); }
@@ -491,7 +501,7 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
                 {regionalProfiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.crop} · {rhaName(profile.region)}</option>)}
               </select></label>
               <label>Data prevista de semeadura<input disabled={!isEditing} type="date" value={plannedSowingDate} onChange={(event) => setAndDirty(() => setPlannedSowingDate(event.target.value))} /></label>
-              {phenologyProfile?.example && <small className="layout-help">Dias de referência editáveis em Gerenciamento → Ciclo fenológico.</small>}
+              {phenologyProfile?.example && <small className="layout-help">Estimativas regionais editáveis em Gerenciamento → Ciclo fenológico.</small>}
               {phenologyProfile && plannedSowingDate && <details><summary>Datas fenológicas previstas</summary><dl className="layout-phenology-dates">
                 {phenologyCalendar(plannedSowingDate, phenologyProfile).map((phase) => <div key={phase.name}><dt>{phase.name}</dt><dd>{phase.date.split('-').reverse().join('/')}</dd></div>)}
               </dl></details>}

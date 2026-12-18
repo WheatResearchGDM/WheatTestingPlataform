@@ -1,5 +1,6 @@
 import type { LayoutSnapshot, PlotHistoryEntry, PlotIssue } from '../domain/layout';
 import { getMapFolderName } from './mapFolders';
+import { downloadFile } from './fileDownload';
 import { isUtilityId } from './layoutValidation';
 import { plotCellKey, plotIssueFor } from './plotIdentity';
 
@@ -71,9 +72,6 @@ export async function downloadOccurrenceWorkbook(snapshot: LayoutSnapshot) {
     sheet.autoFilter = { from: 'A1', to: { row: 1, column: headers.length } };
   }
   const buffer = await workbook.xlsx.writeBuffer();
-  const url = URL.createObjectURL(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-  const link = document.createElement('a');
-  link.href = url; link.download = 'ocorrencias-' + (getMapFolderName(snapshot).replace(/[^\p{L}\p{N}-]+/gu, '-')) + '.xlsx';
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  const name = 'ocorrencias-' + getMapFolderName(snapshot).replace(/[^\p{L}\p{N}-]+/gu, '-') + '.xlsx';
+  downloadFile(name, new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
 }

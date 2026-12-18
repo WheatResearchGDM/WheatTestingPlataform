@@ -54,3 +54,23 @@ As rotas dependem de OSRM, sem trânsito em tempo real. O cálculo maior que 12 
 ## Ajuste de registro de doenças
 
 A nota geral de severidade é única. Quando há doenças, o registro permite selecionar Mosaico, Giberela, Ferrugem, Oídio, Mancha bacteriana e Outros, com observação textual. A consolidação exporta a nota geral, as doenças selecionadas e a descrição. Fora do perfilhamento, estabelecimento e uniformidade exibem apenas suas notas com ícone de bloqueio discreto.
+
+## Revisão de importações e exportações
+
+| Fluxo revisado | Como opera |
+| --- | --- |
+| Grade de plantio | Importa as células da aba XLSX escolhida. O vínculo de parcelas usa PlotID e mantém a posição da célula para IDs repetidos. |
+| Croqui por lista | Aceita CSV e XLSX com PlotID, Ensaio e Genótipo. Pedigree ou Genealogia são opcionais. |
+| Dados das parcelas | Importa CSV ou XLSX pelo PlotID, com ROW e COL para ambiguidades. O modelo XLSX do croqui permite testar o retorno do arquivo preenchido. |
+| Ocorrências de campo | Exporta Excel com a situação por parcela e o histórico com a abrangência original. |
+| Pasta do croqui e GeoJSON | Leem dados do croqui salvo, incluindo os campos dos plots. O Excel da pasta também inclui o histórico de ocorrências. |
+| Base de gestão | Exporta a seleção do programa, com locais, ensaios, visitas e registros avulsos. A importação aceita CSV ou XLSX, valida e mostra as pendências antes de atualizar a safra. Visitas concluídas e registros existentes são mantidos. |
+| Resumo de evolução | Exporta CSV com UTF-8 e separador ponto e vírgula. |
+| Fotos de registros | As imagens ficam no IndexedDB deste navegador. As planilhas descrevem as fotos por contagem. |
+| Recuperação de tela | O JSON contém cadastros e metadados do localStorage. Croquis completos e arquivos de fotos ficam no IndexedDB. |
+
+O teste automatizado abre e reimporta planilhas XLSX reais, verifica zeros à esquerda, datas, CSV com campos multilinha, chaves de parcelas duplicadas, manutenção de atividades concluídas e referências aos arquivos de fotos existentes.
+
+## Referências fenológicas por RHA
+
+Os perfis de trigo usam dias após a semeadura. As faixas do ZARC para trigo de sequeiro e observações de cultivares da Embrapa orientam as referências. As fases intermediárias são estimativas de planejamento. Os ajustes ficam em **Gerenciamento → Ciclo fenológico**. Um croqui usa os valores do perfil ao ser salvo. Perfis configurados manualmente permanecem disponíveis.

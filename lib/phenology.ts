@@ -17,19 +17,48 @@ const legacyProfiles: PhenologyProfile[] = examples.map(([id, region, days]) => 
   id: 'trigo-' + id, crop: 'Trigo', region, example: true, phases: wheatPhases.map((name, i) => ({ name, day: days[i] })),
 }));
 
-const referenceDays = [0, 7, 20, 35, 50, 70, 76, 90, 120];
+const previousReferenceDays = [0, 7, 20, 35, 50, 70, 76, 90, 120];
+// DAS planning estimates. Regional maturity is anchored to representative ZARC bands;
+// heading is informed by cultivar observations, and intermediate phases are approximations.
+const regionalDays = {
+  RHA_1: [0, 8, 28, 51, 73, 86, 94, 101, 148],
+  RHA_2: [0, 7, 25, 45, 64, 76, 83, 90, 137],
+  RHA_3: [0, 6, 22, 40, 57, 67, 74, 81, 121],
+  RHA_4: [0, 5, 20, 36, 51, 61, 68, 75, 116],
+};
+
+export const wheatCycleSources = {
+  south: 'https://www.gov.br/agricultura/pt-br/assuntos/riscos-seguro/programa-nacional-de-zoneamento-agricola-de-risco-climatico/portarias/safra-vigente/rio-grande-do-sul/copy2_of_PORTN42.PDF#page=3',
+  parana: 'https://www.gov.br/agricultura/pt-br/assuntos/riscos-seguro/programa-nacional-de-zoneamento-agricola-de-risco-climatico/portarias/2024-2025/parana-pr/PORTN34.PDF#page=4',
+  cerrado: 'https://www.gov.br/agricultura/pt-br/assuntos/riscos-seguro/programa-nacional-de-zoneamento-agricola-de-risco-climatico/portarias/2024-2025/mato-grosso-mt/PO412F1.PDF#page=3',
+  cultivars: 'https://www.infoteca.cnptia.embrapa.br/infoteca/bitstream/doc/1133636/1/FLYER-CULTIVARES-EMBRAPA-2021-03.08.21-b.pdf',
+  dryland: 'https://www.infoteca.cnptia.embrapa.br/infoteca/bitstream/doc/1093149/1/Circular33-Chagas-corrigido.pdf#page=6',
+} as const;
+
 const initialRhaProfiles: PhenologyProfile[] = rhas.map(({ code, label }) => ({
   id: 'trigo-' + code.toLowerCase(), crop: 'Trigo', region: label, example: true,
-  phases: wheatPhases.map((name, i) => ({ name, day: referenceDays[i] })),
+  phases: wheatPhases.map((name, i) => ({ name, day: regionalDays[code][i] })),
 }));
+
+export function wheatCycleReference(region?: string) {
+  const rha = normalizeRha(region);
+  return initialRhaProfiles.find((profile) => normalizeRha(profile.region) === rha);
+}
+
+function usesPreviousReference(profile: PhenologyProfile, initial: PhenologyProfile) {
+  return profile.id === initial.id && profile.example === true && profile.phases.length === wheatPhases.length &&
+    profile.phases.every((phase, i) => phase.name === wheatPhases[i] && phase.day === previousReferenceDays[i]);
+}
 
 const cropKey = (crop: string) => normalizeSpreadsheetHeader(crop);
 const regionKey = (region: string) => normalizeRha(region) ?? normalizeSpreadsheetHeader(region);
 
 export function readPhenologyProfiles() {
   const saved = readArray<PhenologyProfile>(phenologyStorageKey, legacyProfiles);
-  const wheat = initialRhaProfiles.map((initial) => saved.find((profile) =>
-    cropKey(profile.crop) === 'trigo' && normalizeRha(profile.region) === normalizeRha(initial.region)) ?? initial);
+  const wheat = initialRhaProfiles.map((initial) => {
+    const profile = saved.find((item) => cropKey(item.crop) === 'trigo' && normalizeRha(item.region) === normalizeRha(initial.region));
+    return profile && !usesPreviousReference(profile, initial) ? profile : initial;
+  });
   const ids = new Set(wheat.map((profile) => profile.id));
   return [...wheat, ...saved.filter((profile) => !ids.has(profile.id))];
 }
