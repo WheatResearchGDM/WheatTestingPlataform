@@ -1,0 +1,62 @@
+name: Gerar pacote de hospedagem
+
+on:
+  push:
+    branches: [entrega-hospedagem]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm install --global pnpm@11.19.0
+      - run: pnpm install --frozen-lockfile
+      - name: Validar tipos e fluxos da plataforma
+        run: pnpm typecheck && pnpm test
+      - name: Conferir implantação em subpasta
+        env:
+          WHEAT_BASE_PATH: /ensaios/
+        run: |
+          pnpm build:github-pages
+          test -f dist/github-pages/sw.js
+          rg -q 'src="/ensaios/assets/' dist/github-pages/index.html
+          rg -q 'href="/ensaios/favicon.svg"' dist/github-pages/index.html
+          rg -q 'href="/ensaios/manifest.webmanifest"' dist/github-pages/index.html
+      - name: Gerar versão estática para a raiz
+        env:
+          WHEAT_BASE_PATH: /
+        run: |
+          pnpm build:github-pages
+          test -f dist/github-pages/index.html
+          test -f dist/github-pages/sw.js
+          test -f dist/github-pages/manifest.webmanifest
+          test -f dist/github-pages/wheat-testing-brazil-logo-white.png
+          rg -q 'src="/assets/' dist/github-pages/index.html
+          rg -q 'href="/favicon.svg"' dist/github-pages/index.html
+          rg -q 'href="/manifest.webmanifest"' dist/github-pages/index.html
+      - name: Montar pacote de hospedagem
+        run: |
+          mkdir -p pacote/codigo-fonte pacote/site-estatico
+          git archive HEAD | tar -xf - -C pacote/codigo-fonte
+          cp -a dist/github-pages/. pacote/site-estatico/
+          cp docs/GUIA_DE_HOSPEDAGEM.md pacote/GUIA_DE_HOSPEDAGEM.md
+          git rev-parse HEAD > pacote/VERSAO.txt
+          test -f pacote/codigo-fonte/pnpm-lock.yaml
+          test -f pacote/codigo-fonte/docs/BETA-READINESS.md
+          test -f pacote/codigo-fonte/powerbi/modelo_rede_ensaios.md
+          test -f pacote/site-estatico/index.html
+      - name: Disponibilizar ZIP de hospedagem
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: Field_Wheat_Testing_Hospedagem
+          path: pacote/
+          retention-days: 90
+          include-hidden-files: true
+          if-no-files-found: error

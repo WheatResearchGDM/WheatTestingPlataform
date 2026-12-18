@@ -1,39 +1,35 @@
 # Field Wheat Testing App
 
-Plataforma de gerenciamento operacional da rede de ensaios de trigo da GDM Seeds.
+Plataforma de gerenciamento operacional da rede de ensaios de trigo.
 
-## Funcionalidades
+## Hospedagem
 
-- cadastro de áreas e ensaios por croqui em Excel;
-- posicionamento georreferenciado sobre imagens de satélite;
-- identificação automática dos ensaios pelos PlotIDs;
-- planejamento de atividades baseado na data prevista de semeadura;
-- registros operacionais e avaliações de campo;
-- acompanhamento de qualidade, alertas e estádios fenológicos;
-- exportação da base consolidada para Excel e integração com Power BI;
-- armazenamento local para operação e testes do fluxo offline.
+O [guia de hospedagem e migração](docs/GUIA_DE_HOSPEDAGEM.md) reúne o passo a passo de implantação, a arquitetura, as integrações e o procedimento para preservar os dados do navegador atual.
 
-## Desenvolvimento local
+### Compilar para a raiz de um domínio
 
-Requer Node.js 22 ou superior e pnpm.
+Use Node.js 24 e pnpm 11.19.0, mesmas versões verificadas pelo GitHub Actions.
 
-```bash
-pnpm install
-pnpm dev
+```sh
+npm install -g pnpm@11.19.0
+pnpm install --frozen-lockfile
+pnpm typecheck
+pnpm test
+WHEAT_BASE_PATH=/ pnpm build:github-pages
 ```
 
-A aplicação ficará disponível em `http://localhost:3000`.
+No PowerShell, defina `$env:WHEAT_BASE_PATH = '/'` antes de executar `pnpm build:github-pages`.
 
-## Build
+O conteúdo de `dist/github-pages/` é a publicação estática. Para uma subpasta como `/ensaios/`, use esse valor em `WHEAT_BASE_PATH` e execute o build novamente.
 
-```bash
-pnpm build
-pnpm start
-```
+## Estrutura
 
-## Estrutura principal
-
-- `app/`: páginas, dados e estilos da plataforma;
-- `components/`: mapa da rede e editor georreferenciado dos croquis;
-- `public/`: imagens e modelos de planilhas;
-- `powerbi/`: consultas, medidas e tema de apoio ao dashboard.
+| Caminho | Conteúdo |
+| --- | --- |
+| `app/`, `components/` | Telas, mapas, cadastros e registros |
+| `domain/`, `lib/`, `workers/` | Modelos, regras e processamento de planilhas |
+| `public/` | Imagens, modelos Excel e aplicativo auxiliar PhenoSpin |
+| `docs/` | Guia de implantação e revisão funcional da beta |
+| `powerbi/` | Consultas, medidas, tema e modelo de dados |
+| `scripts/` | Testes e preparação da saída estática |
+| `github-pages/` | Entrada da aplicação estática |

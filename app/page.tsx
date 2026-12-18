@@ -855,7 +855,7 @@ export default function Home() {
       <main className="login-shell">
         <section className="login-story">
           <div className="story-copy">
-            <div className="login-title"><img src="/WheatTestingPlataform/wheat-testing-brazil-logo-white.png" alt="Logo Wheat Testing Brazil" /><h1>Field Wheat Testing</h1></div>
+            <div className="login-title"><img src="./wheat-testing-brazil-logo-white.png" alt="Logo Wheat Testing Brazil" /><h1>Field Wheat Testing</h1></div>
             <p>Plataforma de gerenciamento operacional para planejar, registrar e acompanhar a rede experimental de trigo.</p>
             <div className="network-summary">
               <div><b>{locations.length}</b><span>locais ativos</span></div><div><b>{allTrials.length}</b><span>ensaios</span></div><div><b>{allTrials.reduce((sum, trial) => sum + trial.plots, 0).toLocaleString('pt-BR')}</b><span>parcelas</span></div>
@@ -960,7 +960,7 @@ export default function Home() {
 }
 
 function Brand({ light = false, compact = false }: { light?: boolean; compact?: boolean }) {
-  return <div className={`brand-mark ${light ? 'light' : ''} ${compact ? 'compact' : ''}`}><span className="brand-logo"><img src="/WheatTestingPlataform/wheat-testing-brazil-logo-white.png" alt="Wheat Testing Brazil" /></span><div><strong>Wheat Testing Brazil</strong><small>Field research platform</small></div></div>;
+  return <div className={`brand-mark ${light ? 'light' : ''} ${compact ? 'compact' : ''}`}><span className="brand-logo"><img src="./wheat-testing-brazil-logo-white.png" alt="Wheat Testing Brazil" /></span><div><strong>Wheat Testing Brazil</strong><small>Field research platform</small></div></div>;
 }
 
 function NavIcon({ screen }: { screen: Screen }) {
