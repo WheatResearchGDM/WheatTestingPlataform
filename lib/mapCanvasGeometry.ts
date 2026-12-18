@@ -16,7 +16,8 @@ export type MapCanvasGeometry = {
 };
 
 /** Convert a canvas pointer position back to a parcel cell, accounting for rotation, flips, and gaps. */
-export function locateMapCell(xPixel: number, yPixel: number, geometry: MapCanvasGeometry): { row: number; col: number } | null {
+export function locateMapCell(xPixel: number, yPixel: number, geometry: MapCanvasGeometry,
+  sameParcel?: (row: number, col: number, nextCol: number) => boolean): { row: number; col: number } | null {
   if (!geometry.scale || !Number.isFinite(geometry.scale)) return null;
   const dx = (xPixel - geometry.width / 2) / geometry.scale;
   const dy = (yPixel - geometry.height / 2) / geometry.scale;
@@ -30,9 +31,9 @@ export function locateMapCell(xPixel: number, yPixel: number, geometry: MapCanva
   const rowIndex = Math.floor(y / stepY);
   const withinX = x - colIndex * stepX;
   const withinY = y - rowIndex * stepY;
-  if (colIndex < 0 || colIndex >= geometry.maxCol || rowIndex < 0 || rowIndex >= geometry.maxRow || withinX < 0 || withinX >= geometry.plotLength || withinY < 0 || withinY >= geometry.plotWidth) return null;
-  return {
-    row: geometry.flipY ? rowIndex + 1 : geometry.maxRow - rowIndex,
-    col: geometry.flipX ? geometry.maxCol - colIndex : colIndex + 1,
-  };
+  if (colIndex < 0 || colIndex >= geometry.maxCol || rowIndex < 0 || rowIndex >= geometry.maxRow || withinX < 0 || withinY < 0 || withinY >= geometry.plotWidth) return null;
+  const row = geometry.flipY ? rowIndex + 1 : geometry.maxRow - rowIndex;
+  const col = geometry.flipX ? geometry.maxCol - colIndex : colIndex + 1;
+  if (withinX >= geometry.plotLength && !sameParcel?.(row, col, col + (geometry.flipX ? -1 : 1))) return null;
+  return { row, col };
 }

@@ -65,3 +65,25 @@ assert.equal(disease.doencas_identificadas, 'Mosaico; Giberela; Outros'); assert
 assert.equal(diseaseRecordDetails(1, ['giberela'], 'antiga').doencas_identificadas, '');
 assert.throws(() => diseaseRecordDetails(3, [], ''), /Selecione/);
 console.log('Requested adjustments: repeated PlotIDs remain separate, warnings do not block saving, cell-specific issues and one disease score passed.');
+
+const { carryPlotRecords } = load('lib/layoutRevision.ts');
+const merged = { ...result.plots[0], genotype: '', col: 1, row: 1, colSpan: 2 };
+const old = Array.from([1, 2], (col) => ({ ...merged, colSpan: undefined, col, genotype: 'G' + col }));
+const left = { id: 'left', kind: 'Observação', note: 'Lado esquerdo', recordedAt: '2026-11-03', source: 'manual' };
+const right = { id: 'right', kind: 'Observação', note: 'Lado direito', recordedAt: '2026-11-04', source: 'manual' };
+const retained = carryPlotRecords([merged], old, { 'cell:1:1': [left], 'cell:1:2': [right] },
+  { 'cell:1:1': issue, 'cell:1:2': { ...issue, note: 'Mais recente', updatedAt: '2026-11-04' } }, true);
+assert.equal(retained.plots.length, 1);
+assert.equal(retained.plots[0].genotype, 'G1');
+assert.equal(Array.from(retained.plotHistory['cell:1:1'], (event) => event.id).join(','), 'left,right');
+assert.equal(retained.plotIssues['cell:1:1'].note, 'Mais recente');
+const lookup = load('lib/plotDataLink.ts').plotLookup([
+  { key: 'cell:1:1', plotId: '001', row: 1, col: 1, colSpan: 2, trialAliases: [] },
+  { key: 'cell:1:4', plotId: '001', row: 1, col: 4, trialAliases: [] },
+]);
+assert.equal(lookup('001', undefined, '1', '2', true).key, 'cell:1:1');
+assert.equal(lookup('001', undefined, '1', '3', true).key, undefined);
+const overlap = prepareLayout([merged, { ...merged, plotId: '002', col: 2, colSpan: 1 }], [], 'Test');
+assert.throws(() => validateLayout({ ...overlap, metadata: { city: 'Teste', plannedSowingDate: '2026-11-10' },
+  settings: { plotLength: 1, plotWidth: 6, gapLength: 0, gapWidth: 0, rotation: 0, center: [-28, -52] } }), /mesma célula/);
+console.log('Grouped legacy records, spreadsheet matching and overlap validation passed.');

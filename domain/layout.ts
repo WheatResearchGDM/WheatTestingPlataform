@@ -1,7 +1,7 @@
 import type { PhenologyProfile } from '../lib/phenology';
 import type { RhaCode } from '../lib/rha';
 
-export type LayoutPlot = { plotId: string; row: number; col: number; genotype: string; genealogy?: string; trialId: string; sourceTrialId?: string; allocationId?: string; excelColor?: string };
+export type LayoutPlot = { plotId: string; row: number; col: number; colSpan?: number; genotype: string; genealogy?: string; trialId: string; sourceTrialId?: string; allocationId?: string; excelColor?: string };
 
 export type MapStyle = 'satellite' | 'google' | 'street';
 

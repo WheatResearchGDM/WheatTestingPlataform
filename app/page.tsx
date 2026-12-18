@@ -16,7 +16,7 @@ import { buildUnifiedImport } from '../lib/unifiedPlanningImport';
 import { downloadFile } from '../lib/fileDownload';
 import { occurrenceRows } from '../lib/mapOccurrences';
 import { plotSpreadsheetInfo } from '../lib/plotSpreadsheetApply';
-import { plotCellKey } from '../lib/plotIdentity';
+import { lastPlotColumn, plotCellKey } from '../lib/plotIdentity';
 import { normalizeRha, rhaName, rhas } from '../lib/rha';
 import { diseaseOptions, diseaseRecordDetails } from '../lib/diseaseRecord';
 import { readArray, readJson } from '../lib/storage';
@@ -1472,7 +1472,7 @@ function CroquiCatalogPanel({ harvestId, harvestName, locked, locationsList, tri
     trialSheet.addRow(['Código', 'Ensaio', 'Grupo', 'Subtipo', 'Parcelas', 'Semeadura', 'Status', 'Responsável', 'Cor no croqui']);
     mapTrials.forEach((trial) => trialSheet.addRow([trial.id, trial.name, trial.type, trial.subtype ?? '', trial.plots, trial.sowing, trial.status, trial.owner, (snapshot.allocations ?? []).find((item) => trial.id === item.id + '-' + location.id + '-' + mapId || item.name === trial.name)?.color ?? '']));
     const plotSheet = workbook.addWorksheet('Parcelas');
-    plotSheet.addRow(['PlotID', 'Ensaio', 'ROW', 'COL', 'Genótipo', 'Pedigree', 'Observações', 'Código do ensaio', 'Ensaio de origem']);
+    plotSheet.addRow(['PlotID', 'Ensaio', 'ROW', 'COL', 'Genótipo', 'Pedigree', 'Observações', 'Código do ensaio', 'Ensaio de origem', 'COL final']);
     plotSheet.getColumn(1).numFmt = '@';
     const linkedSheet = workbook.addWorksheet('Dados importados');
     linkedSheet.addRow(['PlotID', 'Ensaio', 'ROW', 'COL', 'Campo', 'Valor']);
@@ -1483,7 +1483,7 @@ function CroquiCatalogPanel({ harvestId, harvestName, locked, locationsList, tri
       const name = allocation?.name ?? snapshot.settings?.trialLabels?.[allocationId] ?? '';
       const { fields } = plotSpreadsheetInfo(snapshot.plotHistory?.[plotCellKey(plot)]);
       const observation = fields.find(([field]) => /^observa(ções|ção)$/i.test(field))?.[1] ?? '';
-      plotSheet.addRow([plot.plotId, name, plot.row, plot.col, plot.genotype, plot.genealogy ?? '', observation, allocationId, plot.sourceTrialId ?? '']);
+      plotSheet.addRow([plot.plotId, name, plot.row, plot.col, plot.genotype, plot.genealogy ?? '', observation, allocationId, plot.sourceTrialId ?? '', lastPlotColumn(plot)]);
       for (const [field, value] of fields) linkedSheet.addRow([plot.plotId, name, plot.row, plot.col, field, value]);
     });
     const issueSheet = workbook.addWorksheet('Ocorrências');

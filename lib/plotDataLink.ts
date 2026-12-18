@@ -1,3 +1,5 @@
+import { lastPlotColumn } from './plotIdentity';
+
 /** Canonical PlotID key for exact Excel-to-map joins (trimmed, Unicode-normalized, case-insensitive). */
 export function normalizePlotId(value: unknown): string {
   return String(value ?? '').trim().normalize('NFKC').toUpperCase();
@@ -7,7 +9,7 @@ export function normalizeSpreadsheetHeader(value: unknown): string {
   return String(value ?? '').trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[\s_-]+/g, '');
 }
 
-export type PlotJoinTarget = { key: string; plotId: string; trialAliases: string[]; row: number; col: number };
+export type PlotJoinTarget = { key: string; plotId: string; trialAliases: string[]; row: number; col: number; colSpan?: number };
 
 export const plotHeaderNames = ['plotid', 'plot', 'trat', 'treatment', 'plotname', 'idparcela', 'parcela'];
 export const trialHeaderNames = ['ensaio', 'nomeensaio', 'nomedoensaio', 'trial', 'trialname', 'ensaioid', 'trialid', 'codigoensaio', 'ensaiocodigo'];
@@ -24,7 +26,7 @@ export function plotLookup(plots: PlotJoinTarget[]) {
     const candidatesForId = byId.get(normalizePlotId(plotId)) ?? [];
     if (assignTrial && candidatesForId.length === 1) return { key: candidatesForId[0].key, ambiguous: false };
     const byPosition = candidatesForId.filter((plot) =>
-      (!row || Number(row) === plot.row) && (!col || Number(col) === plot.col));
+      (!row || Number(row) === plot.row) && (!col || (Number.isInteger(Number(col)) && Number(col) >= plot.col && Number(col) <= lastPlotColumn(plot))));
     if (!trial || (assignTrial && byPosition.length === 1)) {
       return { key: byPosition.length === 1 ? byPosition[0].key : undefined, ambiguous: byPosition.length > 1 };
     }

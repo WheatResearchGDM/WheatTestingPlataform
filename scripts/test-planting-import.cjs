@@ -27,3 +27,23 @@ assert.equal(spreadsheetText(merged.getCell('B1')), '');
 const safe = parsePlantingSheet(merged, () => undefined);
 assert.equal(safe.map((plot) => plot.plotId).join(','), '000,0,TRAT-02');
 console.log('Excel import: sparse sheets, formatting outside map, leading zeros, formula results, colors and duplicate validation passed.');
+
+const runs = book.addWorksheet('Sequências');
+for (const at of ['A1','B1','C1','E1','F1','A2','B2']) runs.getCell(at).value = '001';
+runs.getCell('D2').value = '010'; runs.getCell('E2').value = '001'; runs.getCell('F2').value = '1';
+runs.mergeCells('G1:H1'); runs.getCell('G1').value = '005';
+const grouped = parsePlantingSheet(runs, () => undefined);
+assert.deepEqual(Array.from(grouped, (plot) => [plot.plotId, plot.row, plot.col, plot.colSpan ?? 1]), [
+  ['001', 2, 1, 3], ['001', 2, 5, 2], ['005', 2, 7, 2], ['001', 1, 1, 2],
+  ['010', 1, 4, 1], ['001', 1, 5, 1], ['1', 1, 6, 1],
+]);
+const { buildPlotTemplate } = load('lib/plotTemplate.ts');
+(async () => {
+  const bytes = await buildPlotTemplate({ plots: grouped });
+  const exported = new Workbook(); await exported.xlsx.load(bytes);
+  const template = exported.getWorksheet('Plots');
+  assert.equal(template.rowCount, grouped.length + 1);
+  assert.equal(template.getCell('A2').value, '001');
+  assert.equal(template.getCell('D2').value, 1);
+  console.log('Only horizontal runs are grouped, and each grouped plot exports once.');
+})().catch((error) => { console.error(error); process.exitCode = 1; });
