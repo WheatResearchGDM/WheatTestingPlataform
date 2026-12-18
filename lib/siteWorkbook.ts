@@ -9,6 +9,7 @@ import { getMapFolderId, getMapFolderName } from './mapFolders';
 import { occurrenceRows } from './mapOccurrences';
 import { meanQuality, type NetworkMetric, type NetworkSummary } from './networkSummary';
 import { spreadsheetText } from './plantingImport';
+import { readExcelWorkbook } from './readExcelWorkbook';
 import { lastPlotColumn, plotCellKey } from './plotIdentity';
 import { plotSpreadsheetInfo } from './plotSpreadsheetApply';
 import { rhaName } from './rha';
@@ -230,9 +231,7 @@ function readRows(sheet: Worksheet | undefined, columns: string[]) {
 
 export async function readCroquiWorkbook(file: Pick<File, 'name' | 'arrayBuffer'>, key: { harvestId: string; locationId: string; mapId: string }): Promise<ManagementEdits> {
   if (!/\.xlsx$/i.test(file.name)) throw new Error('Selecione o XLSX exportado para este croqui.');
-  const { Workbook } = await import('exceljs');
-  const book = new Workbook();
-  await book.xlsx.load(await file.arrayBuffer());
+  const book = await readExcelWorkbook(await file.arrayBuffer());
   const [info] = readRows(book.getWorksheet('Identificação'), managementId);
   if (info?.versao !== '1' || info.safra_id !== key.harvestId || info.local_codigo !== key.locationId || info.mapa_id !== key.mapId) {
     throw new Error('O arquivo pertence a outro croqui, local ou safra.');

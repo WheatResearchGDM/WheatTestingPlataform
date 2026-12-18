@@ -1,14 +1,22 @@
 const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
 const load = require('./load-typescript.cjs')();
 const { indexVisiblePlots } = load('lib/visiblePlots.ts');
 const { moveLayoutPlot } = load('lib/moveLayoutPlot.ts');
 const { plotCellKey } = load('lib/plotIdentity.ts');
 const { projectLayoutPlots } = load('lib/layoutGeometry.ts');
+const { readExcelWorkbook } = load('lib/readExcelWorkbook.ts');
+const { parsePlantingSheet } = load('lib/plantingImport.ts');
 const { summarizeNetwork, meanQuality } = load('lib/networkSummary.ts');
 const { applyManagementEdits, planRow } = load('lib/managementRecords.ts');
 const { buildCroquiWorkbook, readCroquiWorkbook } = load('lib/siteWorkbook.ts');
 
 async function run() {
+  const publishedTemplate = readFileSync(join(__dirname, '../public/planejamento-unificado-field-wheat-testing.xlsx'));
+  const prefixedBook = await readExcelWorkbook(publishedTemplate);
+  assert.ok(prefixedBook.getWorksheet('Planejamento Unificado').rowCount > 1, 'the published template uses namespaced Open XML');
+  assert.ok(parsePlantingSheet(prefixedBook.getWorksheet('LEIA-ME'), () => undefined).length > 0);
   const plots = Array.from({ length: 30000 }, (_, i) => ({ plotId: String(i + 1), row: Math.floor(i / 150) + 1, col: i % 150 + 1, trialId: 'test', genotype: '' }));
   const index = indexVisiblePlots(plots, { plotLength: 1, plotWidth: 1, gapLength: 0, gapWidth: 0, flipY: true });
   let visible = 0;

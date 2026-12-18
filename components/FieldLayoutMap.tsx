@@ -11,6 +11,7 @@ import LayoutMovePreview from './LayoutMovePreview';
 import PlotCanvasLayer from './PlotCanvasLayer';
 import LayoutBaseTiles from './LayoutBaseTiles';
 import { parsePlantingSheet } from '../lib/plantingImport';
+import { readExcelWorkbook } from '../lib/readExcelWorkbook';
 import { layoutGridBounds, projectLayoutPlots, trialSilhouettes } from '../lib/layoutGeometry';
 import PlotDataCard from './PlotDataCard';
 import { duplicatePlotIds, lastPlotColumn, plotCellKey, plotIssueFor } from '../lib/plotIdentity';
@@ -325,8 +326,7 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
     const request = ++importRequest.current; const mapId = activeMapId;
     setImporting(true); setImportError(''); setImportStatus('Lendo o croqui…');
     try {
-      const { Workbook } = await import('exceljs');
-      const workbook = new Workbook(); await workbook.xlsx.load(await file.arrayBuffer());
+      const workbook = await readExcelWorkbook(await file.arrayBuffer());
       if (request !== importRequest.current || mapId !== activeMapRef.current) return;
       const sheets = workbook.worksheets.filter((sheet) => sheet.state === 'visible');
       if (!sheets.length) throw new Error('A planilha não possui abas visíveis.');

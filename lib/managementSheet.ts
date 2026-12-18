@@ -1,5 +1,6 @@
 import { spreadsheetText } from './plantingImport';
 import { parsePlotCsv } from './plotCsv';
+import { readExcelWorkbook } from './readExcelWorkbook';
 
 export type SheetRow = Record<string, string>;
 export const unifiedColumns = ['local_codigo', 'local_nome', 'ensaio_codigo', 'ensaio_nome', 'visita_codigo'];
@@ -19,9 +20,7 @@ export async function readManagementSheet(file: Pick<File, 'name' | 'arrayBuffer
   };
   if (isCsv) matrix = parsePlotCsv(buffer);
   else {
-    const { Workbook } = await import('exceljs');
-    const workbook = new Workbook();
-    await workbook.xlsx.load(buffer);
+    const workbook = await readExcelWorkbook(buffer);
     const sheets = workbook.worksheets.filter((sheet) => sheet.state === 'visible');
     const name = normalized(dataset);
     const labeled = (label: string) => normalized(label).includes(name) || (dataset === unifiedSheet && normalized(label) === 'gestao da safra');

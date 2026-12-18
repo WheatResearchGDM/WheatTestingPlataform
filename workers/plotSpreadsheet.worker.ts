@@ -1,4 +1,4 @@
-import { Workbook } from 'exceljs';
+import { readExcelWorkbook } from '../lib/readExcelWorkbook';
 import { spreadsheetText } from '../lib/plantingImport';
 import { parsePlotCsv } from '../lib/plotCsv';
 import { normalizePlotId, normalizeSpreadsheetHeader, plotHeaderNames, trialHeaderNames, plotLookup, type PlotJoinTarget } from '../lib/plotDataLink';
@@ -14,8 +14,7 @@ async function readPlotFile({ buffer, fileName }: RequestMessage) {
     return { sheetName: '', rowCount: rows.length, readRow: (number: number) => rows[number - 1] ?? [] };
   }
   if (!/\.(xlsx|xlsm)$/i.test(fileName)) throw new Error('Selecione um arquivo CSV ou XLSX.');
-  const workbook = new Workbook();
-  await workbook.xlsx.load(buffer);
+  const workbook = await readExcelWorkbook(buffer);
   const sheets = workbook.worksheets.filter((sheet) => sheet.state === 'visible');
   const sheet = sheets.find((item) => {
     const header = item.getRow(1);
