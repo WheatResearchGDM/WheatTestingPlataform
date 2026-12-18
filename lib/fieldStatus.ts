@@ -4,6 +4,7 @@ import { macroGroupFor } from './trialGroups';
 export function activityAppliesToTrial(activity: Activity, trial: Trial) {
   if (activity.trial === trial.id) return true;
   if (activity.locationId !== trial.locationId || activity.scope === 'Ensaio específico') return false;
+  if (activity.scope === 'Croqui inteiro') return Boolean(activity.mapId && activity.mapId === trial.mapId);
   if (activity.scope === 'Local inteiro' || activity.scope === 'Área total') return true;
   if (activity.scope === 'Tipo de ensaio' || activity.scope === 'Grupo específico') return activity.macroGroup === macroGroupFor(trial);
   return activity.details?.categoria_area === (trial.areaCategory ?? trial.type);

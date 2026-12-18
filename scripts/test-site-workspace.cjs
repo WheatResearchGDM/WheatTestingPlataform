@@ -1,0 +1,51 @@
+const assert = require('node:assert/strict');
+const load = require('./load-typescript.cjs')();
+const { indexVisiblePlots } = load('lib/visiblePlots.ts');
+const { summarizeNetwork, meanQuality } = load('lib/networkSummary.ts');
+const { applyManagementEdits, planRow } = load('lib/managementRecords.ts');
+const { buildCroquiWorkbook, readCroquiWorkbook } = load('lib/siteWorkbook.ts');
+
+async function run() {
+  const plots = Array.from({ length: 30000 }, (_, i) => ({ plotId: String(i + 1), row: Math.floor(i / 150) + 1, col: i % 150 + 1, trialId: 'test', genotype: '' }));
+  const index = indexVisiblePlots(plots, { plotLength: 1, plotWidth: 1, gapLength: 0, gapWidth: 0, flipY: true });
+  let visible = 0;
+  index.visit(100.1, 30.1, 109.9, 39.9, () => { visible += 1; });
+  assert.equal(visible, 100, '30,000 parcel layout visits only the visible viewport cells');
+  const grouped = indexVisiblePlots([{ ...plots[0], colSpan: 2 }], { plotLength: 1, plotWidth: 1, gapLength: .25, flipX: true });
+  grouped.visit(1.125, .5, 1.125, .5, ({ plot }) => assert.equal(plot.plotId, '1'));
+  assert.equal(grouped.width, 2.25);
+
+  const location = { id: 'A', name: 'Local A', city: 'Coxilha - RS', region: 'RHA_1', program: 'U', lat: -28, lng: -52, trials: 2, plots: 30002, status: 'ok' };
+  const trial = { id: 'T', mapId: 'M', locationId: 'A', name: 'Ensaio A', plots: 30000, priority: 'Normal', owner: 'Equipe', sowing: '2026-06-01', type: 'Ensaios' };
+  const other = { ...trial, id: 'T2', mapId: 'M2', plots: 2 };
+  const plan = { id: 'P', trialId: 'T', activity: 'Visita de campo', category: 'Perfilhamento', start: '2026-06-20', end: '2026-06-20', status: 'Planejado', owner: 'Equipe', notes: '', version: 1 };
+  const current = { locations: [location], trials: [trial, other], schedule: [plan], activities: [], source: [], updatedAt: '' };
+  const row = { ensaio_codigo: 'T', data_realizada: '04/06/2026', etapa: 'Semeadura', atividade: 'Operação de plantio', resumo: 'Plantio concluído', agravante: 'Linha entupida', descricao_agravante: 'Uma parcela', nota_qualidade: '90', penalidade: '3', plotids: '1', condicao: 'Executado' };
+  const edits = { plans: [], visits: [{ row, stream: 'operational' }] };
+  const result = applyManagementEdits(current, 'A', 'M', edits, 1000);
+  assert.equal(result.schedule[0].start, '2026-06-23');
+  assert.equal(result.activities[0].date, '2026-06-04');
+  assert.equal(result.activities[0].details.ocorrencia, 'Uma parcela');
+  assert.equal(applyManagementEdits(result, 'A', 'M', edits, 2000).activities.length, 1);
+  assert.throws(() => applyManagementEdits(current, 'A', 'M2', edits, 1000), /ensaio do croqui/);
+  const summary = summarizeNetwork([location], [trial, other], result.schedule, result.activities, (site) => site.program);
+  assert.equal(summary.country.plots, 30002);
+  assert.equal(summary.programs[0].maps, 2);
+  assert.equal(summary.country.records, 1);
+  assert.equal(meanQuality(summary.country), 82);
+  assert.equal(summary.maps.find((map) => map.id === 'M2').records, 0);
+  const snapshot = { metadata: { mapId: 'M', mapName: 'Croqui A' }, plots: [{ ...plots[0], colSpan: 2 }], fileName: 'origem.xlsx', savedAt: '2026-06-01' };
+  const workbook = await buildCroquiWorkbook({ harvestId: '2026', harvestName: 'Safra 2026', location, trials: [trial], schedule: result.schedule, records: result.activities, snapshot });
+  assert.equal(workbook.getWorksheet('Croqui de campo').getCell('B1').value, '1');
+  assert.equal(workbook.getWorksheet('Parcelas').rowCount, 2);
+  assert.equal(workbook.getWorksheet('Registro operacional').getCell('I2').value, 'Linha entupida');
+  const file = { name: 'Croqui.xlsx', arrayBuffer: async () => workbook.xlsx.writeBuffer() };
+  const imported = await readCroquiWorkbook(file, { harvestId: '2026', locationId: 'A', mapId: 'M' });
+  assert.equal(imported.visits.length, 1);
+  assert.equal(imported.plans[0].data_prevista, planRow(result.schedule[0]).data_prevista);
+  assert.equal(applyManagementEdits(result, 'A', 'M', imported, 2000).activities[0].id, 1000);
+  await assert.rejects(readCroquiWorkbook(file, { harvestId: '2026', locationId: 'A', mapId: 'M2' }), /outro croqui/);
+  console.log('Cadastro de local: viewport com 30.000 parcelas, resumo em cascata e retorno do XLSX verificados.');
+}
+
+run().catch((error) => { console.error(error); process.exitCode = 1; });
