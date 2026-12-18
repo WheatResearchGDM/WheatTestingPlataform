@@ -12,7 +12,7 @@ console.log('PlotID matching normalization passed.');
 const { plotLookup } = load('lib/plotDataLink.ts');
 const { carryPlotRecords } = load('lib/layoutRevision.ts');
 const { occurrenceRows } = load('lib/mapOccurrences.ts');
-const { readPhenologyProfiles, phenologyActivityOffset, phenologyCalendar } = load('lib/phenology.ts');
+const { readPhenologyProfiles, phenologyActivityOffset, phenologyCalendar, profileForRha, phaseAtDay } = load('lib/phenology.ts');
 const fieldPlots = [
   { plotId: '001', row: 1, col: 1, trialId: 'A', allocationId: 'A', genotype: 'G1' },
   { plotId: '002', row: 1, col: 2, trialId: 'A', allocationId: 'A', genotype: 'G2' },
@@ -38,7 +38,22 @@ assert.equal(occurrenceRows({ plots: fieldPlots }).summary.length, 3, 'all plots
 const revised = carryPlotRecords([{ ...fieldPlots[1], row: 3, col: 4, genotype: '' }], fieldPlots, { 'cell:1:2': [event] }, {}, true);
 assert.equal(revised.plots[0].genotype, 'G2');
 assert.deepEqual(revised.plotHistory['cell:3:4'], [event]);
-const [south, parana, cerrado] = readPhenologyProfiles();
+const profiles = readPhenologyProfiles();
+const [south, parana, cerrado] = ['trigo-sul', 'trigo-pr', 'trigo-cerrado'].map((id) => profiles.find((item) => item.id === id));
+const { normalizeRha } = load('lib/rha.ts');
+assert.equal(normalizeRha('RHA IV'), 'RHA_4');
+assert.equal(normalizeRha('RHA II'), 'RHA_2');
+assert.equal(normalizeRha('VCU 3'), 'RHA_3');
+assert.equal(normalizeRha('Passo Fundo - RS'), undefined);
+for (const rha of ['I', 'II', 'III', 'IV']) {
+  const current = profileForRha(profiles, 'RHA ' + rha);
+  assert.equal(current.region, 'RHA ' + rha);
+  assert.equal(current.crop, 'Trigo');
+  assert.equal(phaseAtDay(current, 70), 'Espigamento');
+}
+const soy = { id: 'soja-4', crop: 'Soja', region: 'RHA IV', phases: [{ name: 'Semeadura', day: 0 }] };
+assert.equal(profileForRha([...profiles, soy], 'RHA_4', soy.id).id, soy.id);
+assert.equal(profileForRha([...profiles, soy], 'RHA III', soy.id).region, 'RHA III');
 assert.notEqual(phenologyActivityOffset(south, 'Espigamento', 70), phenologyActivityOffset(cerrado, 'Espigamento', 70));
 assert.equal(phenologyActivityOffset(parana, 'Espigamento', 65), 71, 'relative activity offset is preserved');
 assert.equal(phenologyCalendar('2026-06-01', south)[1].date, '2026-06-08');
@@ -73,6 +88,23 @@ async function roundTripExcel() {
   assert.equal(imported.plots[0].genotype, 'G01');
   const moreFields = { ...reply, trialsByCell: {}, records: { 'cell:1:1': { Pedigree: 'P-01' } } };
   const updated = applySpreadsheetData(imported, moreFields);
+  const { buildPlotTemplate } = load('lib/plotTemplate.ts');
+  const template = new Workbook();
+  await template.xlsx.load(await buildPlotTemplate(imported));
+  const sheet = template.getWorksheet('Plots');
+  assert.equal(sheet.getCell('A2').value, '001');
+  assert.equal(sheet.getCell('B2').value, 'EYT Sul');
+  assert.equal(sheet.getCell('C4').value, 2);
+  assert.equal(sheet.getCell('D4').value, 1);
+  assert.equal(sheet.getCell('G1').value, 'Observações');
+  assert.equal(sheet.getCell('E2').value, null);
+  sheet.getCell('E4').value = 'GEN VCU';
+  await worker.onmessage({ data: { buffer: await template.xlsx.writeBuffer(), fileName: 'modelo.xlsx',
+    targets: imported.plots.map((plot) => ({ ...plot, key: 'cell:' + plot.row + ':' + plot.col, trialAliases: [] })) } });
+  assert.equal(reply.type, 'complete');
+  assert.equal(reply.ambiguousRows, 0);
+  assert.equal(reply.records['cell:2:1']['Genótipo'], 'GEN VCU');
+  assert.equal(applySpreadsheetData(imported, reply).groupingChanged, false);
   assert.equal(updated.groupingChanged, false);
   assert.deepEqual(Array.from(plotSpreadsheetInfo(updated.plotHistory['cell:1:1']).fields, ([key, value]) => [key, value]).slice(-2),
     [['Nota', 'parcela; registrada\r\nem campo'], ['Pedigree', 'P-01']]);

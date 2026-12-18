@@ -15,7 +15,9 @@ import { linkSpreadsheetToPlots } from '../lib/plotSpreadsheetClient';
 import { applySpreadsheetData, spreadsheetTargets } from '../lib/plotSpreadsheetApply';
 import { carryPlotRecords, retainedAllocations } from '../lib/layoutRevision';
 import { downloadOccurrenceWorkbook, trialIssuesFor } from '../lib/mapOccurrences';
-import { defaultPhenologyProfile, phenologyCalendar, readPhenologyProfiles } from '../lib/phenology';
+import { phenologyCalendar, profileForRha, readPhenologyProfiles } from '../lib/phenology';
+import { normalizeRha, rhaName, rhas, type RhaCode } from '../lib/rha';
+import { downloadPlotTemplate } from '../lib/plotTemplate';
 import { categoryAllocationId, prepareLayout } from '../lib/prepareLayout';
 import { validateLayout } from '../lib/layoutValidation';
 import { writeStorageBatch } from '../lib/storage';
@@ -179,8 +181,12 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
   const [areaType, setAreaType] = useState(savedMetadata?.areaType ?? 'Ensaios');
   const [primaryTrialName, setPrimaryTrialName] = useState('');
   const [phenologyProfiles] = useState(readPhenologyProfiles);
-  const [phenologyId, setPhenologyId] = useState(() => defaultPhenologyProfile(location.city));
-  const phenologyProfile = phenologyProfiles.find((item) => item.id === phenologyId);
+  const locationRha = normalizeRha(location.rha) ?? normalizeRha(location.region);
+  const [mapRha, setMapRha] = useState<RhaCode | undefined>(savedMetadata?.rha);
+  const rha = locationRha ?? mapRha;
+  const [phenologyId, setPhenologyId] = useState(savedMetadata?.phenologyProfileId ?? '');
+  const regionalProfiles = phenologyProfiles.filter((profile) => normalizeRha(profile.region) === rha && Boolean(rha));
+  const phenologyProfile = profileForRha(phenologyProfiles, rha, phenologyId);
   const [folderName, setFolderName] = useState(savedMetadata?.mapName ?? '');
   const [customAreaType, setCustomAreaType] = useState('');
   const [plannedSowingDate, setPlannedSowingDate] = useState(savedMetadata?.plannedSowingDate ?? '');
@@ -256,7 +262,7 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
     setTrialLabels({ ...trialLabels, PULV: 'Pista Pulverização', LNX: 'Linha auxiliar', UNASSIGNED: 'Parcelas sem ensaio' });
     setTrialVisibility({}); setFileName(source); setDirty(true); setImportError('');
     setFitBoundsToken((value) => value + 1);
-    setImportStatus(neutralPlots.length.toLocaleString('pt-BR') + ' células carregadas da aba ' + name + '.');
+    setImportStatus(neutralPlots.length.toLocaleString('pt-BR') + ' células carregadas da aba ' + name + (rha ? ' · ciclo de ' + rhaName(rha) + ' vinculado.' : ' · selecione o RHA para vincular o ciclo.'));
   }
   function changeWorksheet(name: string) {
     if (!workbookRef.current || (allocations.length && !window.confirm('Trocar a aba substitui a grade. Os registros das parcelas identificadas serão mantidos. Continuar?'))) return;
@@ -295,7 +301,7 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
         if (request === importRequest.current) setImportStatus('Lendo planilha de parcelas… ' + Math.round(processed / Math.max(1, total) * 100) + '%');
       });
       if (request !== importRequest.current) return;
-      const updated = applySpreadsheetData({ plots, allocations, plotHistory }, result);
+      const updated = applySpreadsheetData({ ...prepared, plotHistory }, result);
       if (updated.groupingChanged) {
         setAllocations(updated.allocations);
         setTrialLabels((labels) => ({ ...labels, ...Object.fromEntries(updated.allocations.map((item) => [item.id, item.name])) }));
@@ -309,13 +315,14 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
   function currentSettings(): LayoutSettings { return { generatedFromList, widthHorizontal, plotLength, plotWidth, gapLength, gapWidth, rotation, flipX, flipY, mapStyle, showPlotIds, center, trialLabels, trialVisibility }; }
   async function saveLayout(startNew = false) {
     if (!isEditing || savingRef.current || importing) return;
+    if (!rha) { setImportError('Selecione o RHA para vincular o ciclo fenológico ao croqui.'); return; }
     if (movePending) { setImportError('Clique no mapa para fixar o croqui ou cancele o posicionamento.'); return; }
     savingRef.current = true; setIsSaving(true); setImportError('');
     try {
       const saved = new Date().toISOString();
       const category = customAreaType.trim() || areaType;
       const mapFolderName = folderName.trim() || primaryTrialName.trim() || category;
-      const metadata: AreaMetadata = { city: city.trim(), areaType: category, plannedSowingDate, detectionThreshold, mapId: activeMapId, mapName: mapFolderName, trialName: primaryTrialName.trim(), phenologyProfileId: phenologyId };
+      const metadata: AreaMetadata = { city: city.trim(), areaType: category, plannedSowingDate, detectionThreshold, mapId: activeMapId, mapName: mapFolderName, trialName: primaryTrialName.trim(), rha, phenologyProfileId: phenologyProfile?.id };
       const prepared = prepareLayout(importedPlots ?? [], allocations, defaultTrialName);
       const settings = { ...currentSettings(), trialLabels: { ...trialLabels, ...Object.fromEntries(prepared.allocations.map((item) => [item.id, item.name])) } };
       const snapshot: LayoutSnapshot = { plots: prepared.plots, fileName, savedAt: saved, settings, allocations: prepared.allocations, plotIssues, plotHistory, trialHistory, metadata };
@@ -329,7 +336,7 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
         const id = plot.allocationId ?? plot.trialId;
         if (!firstCoordinates.has(id) && allocationStarts.get(id) === plot.plotId && polygons[index]) firstCoordinates.set(id, polygons[index].plotCenter);
       });
-      const payload: LayoutFinalization = { storageUpdates, continueEditing: true, mapId: activeMapId, mapName: mapFolderName, location: { ...location, city: city.trim(), lat: center[0], lng: center[1] }, areaType: category, plannedSowingDate, fileName, allocations: prepared.allocations.map((allocation) => ({ ...allocation, firstPlotCoordinate: firstCoordinates.get(allocation.id) ?? center })), plots: prepared.plots, plotIssues, trialHistory, phenologyProfile };
+      const payload: LayoutFinalization = { storageUpdates, continueEditing: true, mapId: activeMapId, mapName: mapFolderName, location: { ...location, rha, region: rha, city: city.trim(), lat: center[0], lng: center[1] }, areaType: category, plannedSowingDate, fileName, allocations: prepared.allocations.map((allocation) => ({ ...allocation, firstPlotCoordinate: firstCoordinates.get(allocation.id) ?? center })), plots: prepared.plots, plotIssues, trialHistory, phenologyProfile };
       const usage = await writeMapCatalog(harvestId, location.id, nextLayouts);
       writeStorageBatch(storageUpdates);
       if (onFinalize) onFinalize(payload);
@@ -339,7 +346,7 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
       setImportStatus('Mapa e planejamento salvos.');
       // Keep the editor open; save actions remain in the fixed toolbar.
       if (startNew) {
-        setPrimaryTrialName(''); setPhenologyId(defaultPhenologyProfile(location.city)); setTrialHistory({}); setIssueTrialId(''); setIssueScope('plot');
+        setPrimaryTrialName(''); setMapRha(undefined); setPhenologyId(''); setTrialHistory({}); setIssueTrialId(''); setIssueScope('plot');
         workbookRef.current = null; setSheetNames([]); setSheetName(''); setActiveMapId('mapa-' + Date.now()); setSavedSnapshot(null); setImportedPlots([]); setFileName(''); setAllocations([]); setPlotIssues({}); setPlotHistory({}); setTrialLabels({}); setTrialVisibility({}); setSelectedPlotId(''); setSavedAt(''); setFolderName('Croqui ' + (nextLayouts.length + 1)); setImportStatus('Mapa anterior salvo. Carregue as parcelas do próximo mapa.');
       }
       setIsEditing(true);
@@ -350,7 +357,8 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
     importRequest.current += 1; workbookRef.current = null; setSheetNames([]); setSheetName(''); setImportError(''); setImportStatus(''); setImporting(false); setMovePending(false);
     const settings = { ...defaults, ...(snapshot?.settings ?? {}) };
     setPrimaryTrialName(snapshot?.metadata?.trialName ?? snapshot?.allocations?.find((item) => item.id === categoryAllocationId)?.name ?? '');
-    setPhenologyId(snapshot ? snapshot.metadata?.phenologyProfileId ?? '' : defaultPhenologyProfile(location.city));
+    setMapRha(snapshot?.metadata?.rha);
+    setPhenologyId(snapshot?.metadata?.phenologyProfileId ?? '');
     setTrialHistory(snapshot?.trialHistory ?? {}); setIssueScope('plot'); setIssueTrialId('');
     setImportedPlots(snapshot?.plots ?? []); setFileName(snapshot?.fileName ?? ''); setSavedAt(snapshot?.savedAt ?? '');
     setGeneratedFromList(settings.generatedFromList ?? false); setWidthHorizontal(settings.widthHorizontal ?? false); setPlotLength(settings.plotLength); setPlotWidth(settings.plotWidth); setGapLength(settings.gapLength); setGapWidth(settings.gapWidth); setRotation(settings.rotation); setFlipX(settings.flipX); setFlipY(settings.flipY); setMapStyle(settings.mapStyle); setShowPlotIds(settings.showPlotIds);
@@ -472,12 +480,33 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
             <label>Nome do ensaio<input value={primaryTrialName} maxLength={100} disabled={!isEditing || importing} placeholder="Ex.: VCU Centro 2026" onChange={(event) => setAndDirty(() => setPrimaryTrialName(event.target.value))} /></label>
             <small className="layout-help">O nome identifica as parcelas sem intervalo próprio. Para dividir a grade, use os intervalos de ensaios.</small>
             <section className="layout-control layout-file-step"><h3>Grade de plantio</h3><p>Cada célula da grade representa uma parcela com seu PlotID ou Trat.</p><label>Arquivo do croqui (.xlsx)<input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={!isEditing || importing || isSaving || storageInitializing} onChange={(event) => { void importLayout(event.target.files?.[0]); event.target.value = ''; }} /></label>{sheetNames.length > 0 && <label>Aba do Excel<select disabled={importing || !isEditing} value={sheetName} onChange={(event) => changeWorksheet(event.target.value)}>{sheetNames.map((name) => <option key={name}>{name}</option>)}</select></label>}{fileName && <small>Arquivo atual: {fileName}</small>}{importStatus && <p role="status">{importStatus}</p>}{importError && <p role="alert">{importError}</p>}</section>
+            <div className="layout-control"><h3>Ciclo fenológico do croqui</h3>
+              <label>RHA<select value={rha ?? ''} disabled={!isEditing || importing || Boolean(locationRha)} onChange={(event) => setAndDirty(() => setMapRha(normalizeRha(event.target.value)))}>
+                <option value="">Selecione o RHA</option>
+                {rhas.map(({ code, label }) => <option value={code} key={code}>{label}</option>)}
+              </select></label>
+              {locationRha && <small className="layout-help">RHA do local selecionado.</small>}
+              <label>Perfil fenológico<select value={phenologyProfile?.id ?? ''} disabled={!isEditing || importing || !rha} onChange={(event) => setAndDirty(() => setPhenologyId(event.target.value))}>
+                {!rha && <option value={phenologyProfile?.id ?? ''}>Selecione o RHA</option>}
+                {regionalProfiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.crop} · {rhaName(profile.region)}</option>)}
+              </select></label>
+              <label>Data prevista de semeadura<input disabled={!isEditing} type="date" value={plannedSowingDate} onChange={(event) => setAndDirty(() => setPlannedSowingDate(event.target.value))} /></label>
+              {phenologyProfile?.example && <small className="layout-help">Dias de referência editáveis em Gerenciamento → Ciclo fenológico.</small>}
+              {phenologyProfile && plannedSowingDate && <details><summary>Datas fenológicas previstas</summary><dl className="layout-phenology-dates">
+                {phenologyCalendar(plannedSowingDate, phenologyProfile).map((phase) => <div key={phase.name}><dt>{phase.name}</dt><dd>{phase.date.split('-').reverse().join('/')}</dd></div>)}
+              </dl></details>}
+            </div>
             {duplicateIds.length > 0 && !ignoreDuplicates && <section className="duplicate-warning" role="status"><b>PlotIDs repetidos: {duplicateIds.slice(0, 10).join(', ')}{duplicateIds.length > 10 ? '…' : ''}</b><p>Você pode continuar. As parcelas serão mantidas separadas pela posição no croqui.</p><button type="button" onClick={() => setIgnoreDuplicates(true)}>Ignorar aviso</button></section>}
             <div className="layout-control layout-allocation"><h3>Intervalos de ensaios</h3><small className="layout-help">Use intervalos de Trat para organizar vários ensaios na mesma grade.</small>{isEditing && <div className={brokenSequencePlotIds.size ? 'sequence-diagnostic warning' : 'sequence-diagnostic'}><b>{brokenSequencePlotIds.size}</b><span>{brokenSequencePlotIds.size ? 'PlotIDs nas bordas de sequências interrompidas estão destacados em vermelho no mapa.' : 'Nenhuma quebra de sequência detectada.'}</span><label>Salto mínimo<input type="number" min="1" value={detectionThreshold} onChange={(event) => setDetectionThreshold(Number(event.target.value) || 1)} /></label></div>}{allocations.length > 0 && <div className="layout-allocation-list registration">{allocations.map((allocation) => <div key={allocation.id}><i style={{ background: allocation.color }} /><span><b>{allocation.name}</b><small>Trat inicial: {allocation.startPlotId} · Trat final: {allocation.endPlotId} · {allocation.plotCount} parcelas</small></span>{isEditing && <button className="allocation-delete" onClick={() => { if (window.confirm(`Remover o ensaio ${allocation.name} deste croqui?`)) removeAllocation(allocation.id); }}>Excluir</button>}</div>)}</div>}<details className="layout-advanced-detection"><summary>Definir intervalo do ensaio</summary><div className="layout-input-grid"><label>Nome do ensaio<input disabled={!isEditing} value={allocationName} onChange={(event) => setAllocationName(event.target.value)} placeholder="Ex.: VCU I Precoce" /></label></div><div className="layout-range-grid"><label>Trat / parcela inicial<input list={`plot-options-${location.id}`} disabled={!isEditing} value={rangeStart} onChange={(event) => setRangeStart(event.target.value)} /></label><button disabled={!isEditing || !selectedPlotId} onClick={() => setRangeStart(selectedPlot?.plotId ?? '')}>Usar selecionada</button><label>Trat / parcela final<input list={`plot-options-${location.id}`} disabled={!isEditing} value={rangeEnd} onChange={(event) => setRangeEnd(event.target.value)} /></label><button disabled={!isEditing || !selectedPlotId} onClick={() => setRangeEnd(selectedPlot?.plotId ?? '')}>Usar selecionada</button></div><button className="layout-action-button" disabled={!isEditing || !allocationName.trim() || !rangeStart || !rangeEnd} onClick={applyAllocation}>Colorir e etiquetar ensaio</button></details></div>
           </div></details>
           <details className="layout-control layout-flow-step"><summary>2. Posicionar no mapa</summary><div className="layout-flow-body"><label>Rotação <span className="rotation-entry"><input disabled={!isEditing} type="number" min="-360" max="360" step=".1" value={rotation} onChange={(event) => setAndDirty(() => setRotation(Number(event.target.value)))} aria-label="Ângulo de rotação em graus" /><b>°</b></span><input disabled={!isEditing} type="range" min="0" max="360" step=".5" value={((rotation % 360) + 360) % 360} onChange={(event) => setAndDirty(() => setRotation(Number(event.target.value)))} /></label><div className="layout-coordinate"><input disabled={!isEditing} value={centerInput} onChange={(event) => setCenterInput(event.target.value)} aria-label="Coordenada central" /><button disabled={!isEditing} onClick={applyCenter}>Ir</button></div><small className="layout-help">Digite o ângulo exato ou use a barra. Clique no ícone de mover, escolha a posição e clique novamente para fixar.</small><label className="layout-check"><input disabled={!isEditing} type="checkbox" checked={flipX} onChange={(event) => setAndDirty(() => setFlipX(event.target.checked))} />Espelhar horizontal</label><label className="layout-check"><input disabled={!isEditing} type="checkbox" checked={flipY} onChange={(event) => setAndDirty(() => setFlipY(event.target.checked))} />Espelhar vertical</label></div></details>
           <details className="layout-control layout-flow-step"><summary>3. Dimensões da parcela</summary><div className="layout-flow-body"><div className="layout-input-grid"><label>{widthHorizontal ? 'Largura (m)' : 'Comprimento'}<input disabled={!isEditing} type="number" min=".5" step=".5" value={plotLength} onChange={(event) => setAndDirty(() => setPlotLength(Number(event.target.value)))} /></label><label>{widthHorizontal ? 'Comprimento (m)' : 'Largura'}<input disabled={!isEditing} type="number" min=".2" step=".1" value={plotWidth} onChange={(event) => setAndDirty(() => setPlotWidth(Number(event.target.value)))} /></label><label>Espaçamento<input disabled={!isEditing} type="number" min="0" step=".1" value={gapLength} onChange={(event) => setAndDirty(() => setGapLength(Number(event.target.value)))} /></label><label>Entrelinhas<input disabled={!isEditing} type="number" min="0" step=".1" value={gapWidth} onChange={(event) => setAndDirty(() => setGapWidth(Number(event.target.value)))} /></label></div></div></details>
           <details className="layout-control layout-flow-step"><summary>4. Planilha de plots</summary><div className="layout-flow-body layout-file-step">
+            <button type="button" className="layout-action-button" disabled={!plots.length || importing} onClick={() => {
+              void downloadPlotTemplate(prepareLayout(plots, allocations, defaultTrialName), folderName.trim() || defaultTrialName).catch((error) =>
+                setImportError(error instanceof Error ? error.message : 'Não foi possível baixar o modelo de plots.'));
+            }}>Baixar modelo de plots (.xlsx)</button>
+            <small className="layout-help">O modelo já traz PlotID, Ensaio, ROW e COL. Preencha Genótipo, Pedigree e Observações e importe o arquivo preenchido.</small>
             <label>Arquivo de informações (.csv ou .xlsx)<input type="file" accept=".csv,.xlsx,.xlsm" disabled={!isEditing || !plots.length || importing || isSaving} onChange={(event) => { void importPlotInformation(event.target.files?.[0]); event.target.value = ''; }} /></label>
             <small className="layout-help">O arquivo associa os dados pelo PlotID ou Trat e separa os ensaios pela coluna Ensaio. Se um ID repetido ainda não puder ser distinguido pelo ensaio, inclua ROW e COL do croqui.</small>
           </div></details>
@@ -517,14 +546,7 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
           <details className="layout-control layout-extras"><summary>Opções do croqui · área, pastas e camadas</summary>
           <div className="layout-control layout-map-catalog"><h3>Pastas de croqui deste local</h3><label>Nome da pasta<input disabled={!isEditing} value={folderName} onChange={(event) => { setFolderName(event.target.value); setDirty(true); }} placeholder="Ex.: VCU Centro 2026" /></label><label>Mapa ativo<select value={activeMapId} onChange={(event) => selectMap(event.target.value)}>{savedLayouts.map((item) => <option key={item.metadata?.mapId} value={item.metadata?.mapId}>{getMapFolderName(item)}</option>)}{!savedLayouts.some((item) => item.metadata?.mapId === activeMapId) && <option value={activeMapId}>Novo mapa</option>}</select></label>{!readOnly && <button className="layout-action-button" type="button" onClick={newMap}>＋ Inserir novo mapa de plantio</button>}<small className="layout-help">Cada mapa é salvo no aparelho, isolado por categoria. Uso: {(mapUsage.usedBytes / 1024 ** 3).toFixed(2)} / 2 GB. A cota real depende do espaço liberado pelo navegador.</small></div>
 
-          <div className="layout-control layout-area-data"><h3>Dados da área e ciclo</h3><label>Categoria da área<select disabled={!isEditing} value={areaType} onChange={(event) => setAndDirty(() => setAreaType(event.target.value))}>{areaTypes.map((type) => <option key={type}>{type}</option>)}</select></label>{areaType === 'Outro' && <label>Nova categoria<input disabled={!isEditing} value={customAreaType} onChange={(event) => setAndDirty(() => setCustomAreaType(event.target.value))} placeholder="Digite para salvar como nova opção" /></label>}<label>Cidade<input disabled={!isEditing} value={city} onChange={(event) => setAndDirty(() => setCity(event.target.value))} placeholder="Município da área" /></label><label>Data prevista de semeadura<input disabled={!isEditing} type="date" value={plannedSowingDate} onChange={(event) => setAndDirty(() => setPlannedSowingDate(event.target.value))} /></label><label>Perfil fenológico<select disabled={!isEditing} value={phenologyId} onChange={(event) => setAndDirty(() => setPhenologyId(event.target.value))}>
-    <option value="">Calendário padrão da plataforma</option>
-    {phenologyProfiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.crop} · {profile.region}</option>)}
-  </select></label>
-  {phenologyProfile?.example && <small className="layout-help">Perfil com dias iniciais de exemplo. Edite os valores em Gerenciamento → Ciclo fenológico.</small>}
-  {phenologyProfile && plannedSowingDate && <details><summary>Datas fenológicas previstas</summary><dl className="layout-phenology-dates">
-    {phenologyCalendar(plannedSowingDate, phenologyProfile).map((phase) => <div key={phase.name}><dt>{phase.name}</dt><dd>{phase.date.split('-').reverse().join('/')}</dd></div>)}
-  </dl></details>}
+          <div className="layout-control layout-area-data"><h3>Dados da área e ciclo</h3><label>Categoria da área<select disabled={!isEditing} value={areaType} onChange={(event) => setAndDirty(() => setAreaType(event.target.value))}>{areaTypes.map((type) => <option key={type}>{type}</option>)}</select></label>{areaType === 'Outro' && <label>Nova categoria<input disabled={!isEditing} value={customAreaType} onChange={(event) => setAndDirty(() => setCustomAreaType(event.target.value))} placeholder="Digite para salvar como nova opção" /></label>}<label>Cidade<input disabled={!isEditing} value={city} onChange={(event) => setAndDirty(() => setCity(event.target.value))} placeholder="Município da área" /></label>
 </div>
           {!readOnly && <ListLayoutBeta disabled={!isEditing || importing || isSaving} onApply={(result, options, source) => {
             if (importedPlots?.length && !window.confirm('Substituir as parcelas e os ensaios da prévia atual pela lista?')) return false;

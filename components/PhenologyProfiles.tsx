@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import { todayIso } from '../lib/dates';
+import { rhaName, rhas } from '../lib/rha';
 import { phenologyCalendar, phenologyStorageKey, readPhenologyProfiles, validPhenologyProfile, type PhenologyProfile } from '../lib/phenology';
 
 const blank = (): PhenologyProfile => ({ id: '', crop: '', region: '', phases: [{ name: 'Semeadura', day: 0 }] });
@@ -20,19 +21,19 @@ export default function PhenologyProfiles() {
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     try {
-      const next = { ...draft, id: draft.id || crypto.randomUUID(), crop: draft.crop.trim(), region: draft.region.trim(),
+      const next = { ...draft, id: draft.id || crypto.randomUUID(), crop: draft.crop.trim(), region: rhaName(draft.region) || draft.region.trim(),
         phases: draft.phases.map((phase) => ({ ...phase, name: phase.name.trim() })) };
       next.example = Boolean(selected?.example && JSON.stringify(next.phases) === JSON.stringify(selected.phases));
       validPhenologyProfile(next, profiles);
       const updated = selected ? profiles.map((item) => item.id === next.id ? next : item) : [...profiles, next];
       localStorage.setItem(phenologyStorageKey, JSON.stringify(updated));
-      setProfiles(updated); setDraft(next); setError(false); setMessage('Perfil salvo. Selecione-o ao cadastrar ou editar um croqui.');
+      setProfiles(updated); setDraft(next); setError(false); setMessage('Perfil salvo. Ele fica disponível nos croquis do mesmo RHA.');
     } catch (cause) { setError(true); setMessage(cause instanceof Error ? cause.message : 'Não foi possível salvar o perfil.'); }
   }
 
   return <section className="card phenology-workspace">
     <form className="phenology-form" onSubmit={save}>
-      <h2>Ciclo fenológico por macrorregião</h2>
+      <h2>Ciclo fenológico por RHA</h2>
       <label>Perfil<select value={draft.id} onChange={(event) => { setDraft(profiles.find((item) => item.id === event.target.value) ?? blank()); setMessage(''); }}>
         <option value="">Novo perfil</option>
         {profiles.map((item) => <option key={item.id} value={item.id}>{item.crop} · {item.region}</option>)}
@@ -40,10 +41,13 @@ export default function PhenologyProfiles() {
       <div className="phenology-fields">
         <label>Cultura<input value={draft.crop} required maxLength={80} list="phenology-crop-list" onChange={(event) => setDraft({ ...draft, crop: event.target.value })} /></label>
         <datalist id="phenology-crop-list"><option value="Trigo" /><option value="Milho" /><option value="Soja" /></datalist>
-        <label>Macrorregião<input value={draft.region} required maxLength={80} list="phenology-region-list" onChange={(event) => setDraft({ ...draft, region: event.target.value })} /></label>
-        <datalist id="phenology-region-list"><option value="Sul" /><option value="Paraná" /><option value="Cerrado" /></datalist>
+        <label>Região homogênea de adaptação<select value={rhaName(draft.region) || draft.region} required onChange={(event) => setDraft({ ...draft, region: event.target.value })}>
+          <option value="">Selecione o RHA</option>
+          {rhas.map(({ code, label }) => <option key={code} value={label}>{label}</option>)}
+          {draft.region && !rhaName(draft.region) && <option value={draft.region}>{draft.region} · perfil anterior</option>}
+        </select></label>
       </div>
-      {selected?.example && <p>Os dias iniciais são exemplos editáveis. Ajuste-os à cultivar, à época de semeadura e ao histórico da macrorregião.</p>}
+      {selected?.example && <p>Os quatro RHAs começam com o mesmo calendário de referência editável. Ajuste os dias à cultivar, à época de semeadura e ao histórico de cada RHA.</p>}
       {draft.phases.map((phase, index) => <div className="phenology-phase" key={index}>
         <label>Fase<input value={phase.name} required maxLength={100} onChange={(event) => patchPhase(index, { name: event.target.value })} /></label>
         <label>Dias após semeadura<input type="number" required min="0" max="1000" step="1" value={Number.isFinite(phase.day) ? phase.day : ''} onChange={(event) => patchPhase(index, { day: event.target.valueAsNumber })} /></label>
