@@ -23,6 +23,12 @@ function addSheet(book: Workbook, name: string, columns: string[]) {
   return sheet;
 }
 
+function append(sheet: Worksheet, values: CellValue[]) {
+  const row = sheet.getRow(sheet.rowCount + 1);
+  values.forEach((value, i) => { if (value !== undefined && value !== null) row.getCell(i + 1).value = value; });
+  return row;
+}
+
 async function writeWorkbook(book: Workbook, name: string) {
   const bytes = await book.xlsx.writeBuffer();
   const safe = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9_-]+/g, '_');
@@ -39,7 +45,7 @@ function addVisits(book: Workbook, schedule: PlannedActivity[], records: Activit
 
 function addTrialSheet(book: Workbook, trials: Trial[], plans: PlannedActivity[], records: Activity[]) {
   const sheet = addSheet(book, 'Ensaios', ['ensaio_codigo', 'ensaio', 'mapa_id', 'campo', 'grupo', 'parcelas', 'semeadura_prevista', 'semeadura_realizada', 'responsavel']);
-  for (const trial of trials) sheet.addRow([trial.id, trial.name, trial.mapId, trial.fieldName, trial.subtype || trial.type,
+  for (const trial of trials) append(sheet, [trial.id, trial.name, trial.mapId, trial.fieldName, trial.subtype || trial.type,
     trial.plots, trial.sowing, actualSowingDate(trial, records, plans), trial.owner]);
 }
 
@@ -80,7 +86,7 @@ export async function buildCroquiWorkbook({ harvestId, harvestName, location, tr
   const colors = new Map((snapshot.allocations ?? []).map((item) => [item.id, item.color || defaultTrialMapColor({ name: item.name }) || '#468456']));
   colors.set('PULV', '#313131'); colors.set('LNX', '#d7b229');
   const info = addSheet(book, 'Identificação', [...managementId, 'safra', 'programa', 'local', 'municipio', 'rha', 'croqui', 'tipo', 'arquivo_origem', 'semeadura_prevista', 'latitude', 'longitude', 'parcelas']);
-  info.addRow([harvestId, location.id, mapId, 1, harvestName, location.program, location.name, location.city,
+  append(info, [harvestId, location.id, mapId, 1, harvestName, location.program, location.name, location.city,
     rhaName(snapshot.metadata?.rha ?? location.rha ?? location.region), getMapFolderName(snapshot), snapshot.metadata?.areaType,
     snapshot.fileName, snapshot.metadata?.plannedSowingDate, snapshot.settings?.center?.[0] ?? location.lat,
     snapshot.settings?.center?.[1] ?? location.lng, trials.reduce((sum, trial) => sum + trial.plots, 0)]);
@@ -94,7 +100,7 @@ export async function buildCroquiWorkbook({ harvestId, harvestName, location, tr
     'A aba Reportes compartilhados é de consulta. Atualize o registro no croqui onde ele foi criado.',
     'Use a aba Parcelas no importador de CSV ou XLSX de parcelas para atualizar genótipo, pedigree e observações.',
     'Para editar a geometria ou trocar a grade de plantio, abra Editar croqui.',
-  ].forEach((message) => { const row = help.addRow([message]); row.height = 32; row.alignment = { wrapText: true, vertical: 'middle' }; });
+  ].forEach((message) => { const row = append(help, [message]); row.height = 32; row.alignment = { wrapText: true, vertical: 'middle' }; });
   const grid = book.addWorksheet('Croqui de campo');
   const parcels = addSheet(book, 'Parcelas', ['PlotID', 'Ensaio', 'ROW', 'COL', 'Genótipo', 'Pedigree', 'Observações', 'COL final']);
   parcels.getColumn(1).numFmt = '@';
@@ -102,25 +108,25 @@ export async function buildCroquiWorkbook({ harvestId, harvestName, location, tr
   const names = new Map((snapshot.allocations ?? []).map((item) => [item.id, item.name]));
   const gridBounds = layoutGridBounds(snapshot.plots);
   const gridSupported = gridBounds.col <= 16384 && gridBounds.row <= 1048576;
-  if (!gridSupported) grid.addRow(['A grade excede as dimensões do Excel. As coordenadas estão na aba Parcelas.']);
+  if (!gridSupported) append(grid, ['A grade excede as dimensões do Excel. As coordenadas estão na aba Parcelas.']);
   for (const plot of snapshot.plots) {
     const id = plot.allocationId ?? plot.trialId;
     const name = names.get(id) ?? snapshot.settings?.trialLabels?.[id] ?? '';
     if (gridSupported) {
       for (let col = plot.col; col <= lastPlotColumn(plot); col += 1) {
-        const cell = grid.getCell(plot.row, col); cell.value = plot.plotId;
+        const cell = grid.getCell(gridBounds.row - plot.row + 1, col); cell.value = plot.plotId;
         const color = colors.get(id);
         if (color && /^#[0-9a-f]{6}$/i.test(color)) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + color.slice(1).toUpperCase() } };
       }
     }
     const { fields } = plotSpreadsheetInfo(snapshot.plotHistory?.[plotCellKey(plot)]);
     const observation = fields.find(([field]) => /^observa(ções|ção)$/i.test(field))?.[1] ?? '';
-    parcels.addRow([plot.plotId, name, plot.row, plot.col, plot.genotype, plot.genealogy, observation, lastPlotColumn(plot)]);
-    for (const [key, value] of fields) fieldsSheet.addRow([plot.plotId, name, plot.row, plot.col, key, value]);
+    append(parcels, [plot.plotId, name, plot.row, plot.col, plot.genotype, plot.genealogy, observation, lastPlotColumn(plot)]);
+    for (const [key, value] of fields) append(fieldsSheet, [plot.plotId, name, plot.row, plot.col, key, value]);
   }
   const image = book.addWorksheet('Imagem do croqui');
-  image.addRow(['Croqui salvo · ' + getMapFolderName(snapshot)]);
-  image.addRow(['Representação georreferenciada das parcelas e cores dos ensaios, com a rotação do mapa salvo.']);
+  append(image, ['Croqui salvo · ' + getMapFolderName(snapshot)]);
+  append(image, ['Representação georreferenciada das parcelas e cores dos ensaios, com a rotação do mapa salvo.']);
   const png = chartImage(snapshot, colors);
   if (png) image.addImage(book.addImage({ base64: png, extension: 'png' }), { tl: { col: 0, row: 3 }, ext: { width: 960, height: 560 } });
   image.getColumn(1).width = 42;
@@ -130,7 +136,7 @@ export async function buildCroquiWorkbook({ harvestId, harvestName, location, tr
   image.getCell('B36').value = 'Cor no mapa';
   for (const [id, label] of names) {
     const color = colors.get(id);
-    const row = image.addRow([label, color]);
+    const row = append(image, [label, color]);
     if (color && /^#[0-9a-f]{6}$/i.test(color)) row.getCell(2).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + color.slice(1).toUpperCase() } };
   }
   addTrialSheet(book, trials, schedule, records);
@@ -140,11 +146,11 @@ export async function buildCroquiWorkbook({ harvestId, harvestName, location, tr
   for (const record of records.filter((item) => !ownIds.has(item.trial))) localRecords.addRow(visitRow(record));
   const fullRecords = addSheet(book, 'Detalhes dos registros', ['registro_id', 'campo', 'valor']);
   for (const record of records) {
-    for (const [key, value] of Object.entries(record.details ?? {})) fullRecords.addRow([String(record.id), key, value]);
-    for (const name of record.photos ?? []) fullRecords.addRow([String(record.id), 'foto', name]);
+    for (const [key, value] of Object.entries(record.details ?? {})) append(fullRecords, [String(record.id), key, value]);
+    for (const name of record.photos ?? []) append(fullRecords, [String(record.id), 'foto', name]);
   }
   const occurrences = addSheet(book, 'Ocorrências', ['Abrangência', 'Ensaio', 'PlotID', 'ROW', 'COL', 'Data', 'Tipo', 'Descrição', 'Genótipo substituto']);
-  for (const row of occurrenceRows(snapshot).history) occurrences.addRow(row);
+  for (const row of occurrenceRows(snapshot).history) append(occurrences, row);
   return book;
 }
 
@@ -162,15 +168,15 @@ export async function exportNetworkWorkbook(summary: NetworkSummary, harvestName
   const selected = program && summary.programs.find((row) => row.id === program);
   if (program && !selected) throw new Error('Este programa ainda não tem locais cadastrados.');
   const overall = addSheet(book, program ? 'Programa' : 'Brasil', summaryColumns);
-  overall.addRow(metricRow(selected || summary.country));
+  append(overall, metricRow(selected || summary.country));
   if (!program) {
     const programs = addSheet(book, 'Programas', summaryColumns);
-    for (const row of summary.programs) programs.addRow(metricRow(row));
+    for (const row of summary.programs) append(programs, metricRow(row));
   }
   const locations = addSheet(book, 'Locais', ['programa', ...summaryColumns]);
-  for (const row of summary.sites.filter((row) => !program || row.program === program)) locations.addRow([row.program, ...metricRow(row)]);
+  for (const row of summary.sites.filter((row) => !program || row.program === program)) append(locations, [row.program, ...metricRow(row)]);
   const maps = addSheet(book, 'Croquis', ['programa', 'local_codigo', ...summaryColumns]);
-  for (const row of summary.maps.filter((row) => !program || row.program === program)) maps.addRow([row.program, row.locationId, ...metricRow(row)]);
+  for (const row of summary.maps.filter((row) => !program || row.program === program)) append(maps, [row.program, row.locationId, ...metricRow(row)]);
   await writeWorkbook(book, harvestName + '_' + (program || 'Brasil') + '_resumo');
 }
 
@@ -179,20 +185,20 @@ export async function exportSiteWorkbook(scope: WorkbookScope, summary: NetworkS
   const book = new Workbook();
   const { location, trials, schedule, records } = scope;
   const identification = addSheet(book, 'Identificação', managementId);
-  identification.addRow([scope.harvestId, location.id, 'LOCAL', 1]);
+  append(identification, [scope.harvestId, location.id, 'LOCAL', 1]);
   const info = addSheet(book, 'Local', ['safra', 'programa', 'local_codigo', 'local', 'municipio', 'rha', 'latitude', 'longitude']);
-  info.addRow([scope.harvestName, location.program, location.id, location.name, location.city, rhaName(location.rha ?? location.region), location.lat, location.lng]);
+  append(info, [scope.harvestName, location.program, location.id, location.name, location.city, rhaName(location.rha ?? location.region), location.lat, location.lng]);
   const siteSummary = addSheet(book, 'Resumo', summaryColumns);
   const metric = summary.sites.find((row) => row.id === location.id);
-  if (metric) siteSummary.addRow(metricRow(metric));
+  if (metric) append(siteSummary, metricRow(metric));
   const maps = addSheet(book, 'Croquis', [...summaryColumns, 'arquivo_origem']);
   const found = new Set<string>();
   for (const row of summary.maps.filter((row) => row.locationId === location.id)) {
     const folder = folders.find((snapshot) => getMapFolderId(snapshot) === row.id);
     if (folder) found.add(row.id);
-    maps.addRow([...metricRow(row), folder?.fileName]);
+    append(maps, [...metricRow(row), folder?.fileName]);
   }
-  for (const map of folders.filter((item) => !found.has(getMapFolderId(item)))) maps.addRow([getMapFolderId(map), getMapFolderName(map)]);
+  for (const map of folders.filter((item) => !found.has(getMapFolderId(item)))) append(maps, [getMapFolderId(map), getMapFolderName(map)]);
   addTrialSheet(book, trials, schedule, records);
   const ids = new Set(trials.filter((trial) => trial.mapId).map((trial) => trial.id));
   addVisits(book, schedule.filter((plan) => ids.has(plan.trialId)), records.filter((record) => ids.has(record.trial)));

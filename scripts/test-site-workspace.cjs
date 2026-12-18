@@ -36,6 +36,7 @@ async function run() {
   assert.equal(summary.maps.find((map) => map.id === 'M2').records, 0);
   const snapshot = { metadata: { mapId: 'M', mapName: 'Croqui A' }, plots: [{ ...plots[0], colSpan: 2 }], fileName: 'origem.xlsx', savedAt: '2026-06-01' };
   const workbook = await buildCroquiWorkbook({ harvestId: '2026', harvestName: 'Safra 2026', location, trials: [trial], schedule: result.schedule, records: result.activities, snapshot });
+  assert.equal(workbook.getWorksheet('Identificação').getCell('C2').value, 'M');
   assert.equal(workbook.getWorksheet('Croqui de campo').getCell('B1').value, '1');
   assert.equal(workbook.getWorksheet('Parcelas').rowCount, 2);
   assert.equal(workbook.getWorksheet('Registro operacional').getCell('I2').value, 'Linha entupida');

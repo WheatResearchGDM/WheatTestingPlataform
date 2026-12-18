@@ -54,9 +54,9 @@ export function applyManagementEdits(current: HarvestSnapshot, locationId: strin
       throw new Error('Planejamento, linha ' + (i + 2) + ': código duplicado ou fora do croqui.');
     }
     planIds.add(previous.id);
+    if (previous.status === 'Concluído') continue;
     const start = spreadsheetDate(row.data_prevista), end = spreadsheetDate(row.data_fim);
     if (!start || !end || end < start) throw new Error('Planejamento, linha ' + (i + 2) + ': confira as datas previstas.');
-    if (previous.status === 'Concluído') continue;
     const activity = text(row.atividade) || previous.activity;
     const owner = text(row.responsavel) || previous.owner;
     const notes = text(row.observacoes);

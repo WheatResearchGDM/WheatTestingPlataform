@@ -295,7 +295,8 @@ export default function FieldLayoutMap({ location, trials, harvestId, onClose, o
       if (!sheets.length) throw new Error('A planilha não possui abas visíveis.');
       workbookRef.current = workbook; setSheetNames(sheets.map((sheet) => sheet.name));
       // Prefer a populated sheet, while keeping every visible sheet available to the user.
-      const first = sheets.find((sheet) => sheet.actualRowCount > 0) ?? sheets[0];
+      const first = sheets.find((sheet) => sheet.name === 'Croqui de campo' && sheet.actualRowCount > 0) ??
+        sheets.find((sheet) => sheet.actualRowCount > 0) ?? sheets[0];
       applyWorksheet(workbook, first.name, file.name);
     } catch (error) {
       if (request === importRequest.current && mapId === activeMapRef.current) {
