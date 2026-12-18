@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "exceljs": "4.4.0",
+    "jszip": "3.10.1",
     "leaflet": "1.9.4",
     "next": "16.2.6",
     "react": "19.2.6",
