@@ -2,9 +2,11 @@ import type { Activity, HarvestSnapshot, MacroStage, PlannedActivity } from '../
 import { spreadsheetDate } from './managementSheet';
 import { macroGroupFor } from './trialGroups';
 import { actualSowingDate } from './fieldStatus';
+import { expectedMaturityDate } from './phenology';
+import { todayIso } from './dates';
 import { addDays } from './dates';
 
-export const visitColumns = ['registro_id', 'visita_codigo', 'ensaio_codigo', 'data_realizada', 'atividade', 'etapa', 'responsavel', 'resumo', 'agravante', 'descricao_agravante', 'penalidade', 'nota_qualidade', 'plotids', 'abrangencia', 'condicao'];
+export const visitColumns = ['registro_id', 'visita_codigo', 'ensaio_codigo', 'data_realizada', 'atividade', 'etapa', 'responsavel', 'resumo', 'agravante', 'descricao_agravante', 'penalidade', 'nota_qualidade', 'plotids', 'abrangencia', 'condicao', 'data_plantio'];
 export const planColumns = ['visita_codigo', 'ensaio_codigo', 'atividade', 'estadio', 'data_prevista', 'data_fim', 'status', 'responsavel', 'observacoes'];
 export const stages: MacroStage[] = ['Semeadura', 'Condução', 'Colheita'];
 
@@ -20,7 +22,7 @@ export function visitRow(record: Activity) {
     responsavel: record.owner, resumo: record.notes, agravante: record.alertCategory ?? '',
     descricao_agravante: record.details?.ocorrencia ?? '', penalidade: record.qualityPenalty ?? '',
     nota_qualidade: record.qualityScore ?? '', plotids: (record.plotIds ?? []).join('; '), abrangencia: record.scope ?? '',
-    condicao: record.details?.condicao_operacao ?? '',
+    condicao: record.details?.condicao_operacao ?? '', data_plantio: record.plantingDate ?? '',
   };
 }
 export function planRow(plan: PlannedActivity) {
@@ -81,6 +83,14 @@ export function applyManagementEdits(current: HarvestSnapshot, locationId: strin
       text(previous.plannedId) !== plannedId || visitIds.has(savedId))) throw error('identificador duplicado ou incompatível com o registro original.');
     if (!previous && !text(row.resumo)) throw error('preencha o resumo da visita.');
     const scope = text(row.abrangencia);
+    const condition = text(row.condicao);
+    const sowing = stream === 'operational' && stage === 'Semeadura' && condition !== 'Não executado' &&
+      plan?.activityTemplateId !== 'op-fill-sowing' && !/enchimento/i.test(plan?.activity ?? text(row.atividade));
+    const planted = spreadsheetDate(row.data_plantio);
+    if (text(row.data_plantio) && (!sowing || !planted || planted > date || planted > todayIso())) {
+      throw error('informe uma data de plantio válida até a data do registro, em uma semeadura executada.');
+    }
+    const plantingDate = sowing ? planted || previous?.plantingDate : undefined;
     if (previous && scope !== text(previous.scope)) throw error('a abrangência precisa ser mantida ao editar um registro.');
     if (!previous && !['', 'Ensaio específico', 'Croqui inteiro'].includes(scope)) throw error('escolha Ensaio específico ou Croqui inteiro.');
     let quality: number | undefined, penalty: number | undefined;
@@ -90,7 +100,7 @@ export function applyManagementEdits(current: HarvestSnapshot, locationId: strin
     if (category && !text(row.descricao_agravante) && !text(row.resumo)) throw error('descreva o agravante identificado.');
     if (!previous && [...nextRecords.values()].some((item) => text(item.plannedId) === plannedId && item.trial === trial.id &&
       (item.stream ?? 'field') === stream && spreadsheetDate(item.date) === date && item.type === text(row.atividade) && item.notes === text(row.resumo) &&
-      text(item.scope || 'Ensaio específico') === (scope || 'Ensaio específico'))) continue;
+      text(item.scope || 'Ensaio específico') === (scope || 'Ensaio específico') && item.plantingDate === plantingDate)) continue;
     while (!previous && nextRecords.has(nextId)) nextId += 1;
     const id = previous?.id ?? nextId++;
     visitIds.add(id);
@@ -98,6 +108,8 @@ export function applyManagementEdits(current: HarvestSnapshot, locationId: strin
       ...previous, id, date, trial: trial.id, type: text(row.atividade), owner: text(row.responsavel) || trial.owner,
       notes: text(row.resumo), stream, plannedId: plannedId || undefined, locationId,
       macroGroup: previous?.macroGroup ?? macroGroupFor(trial), macroStage: stage, scope: scope || previous?.scope || 'Ensaio específico', mapId: trial.mapId,
+      plantingDate, plantingMapId: plantingDate ? previous?.plantingMapId ?? (scope === 'Croqui inteiro' ? trial.mapId : undefined) : undefined,
+      plantingTrialId: plantingDate ? previous?.plantingTrialId ?? trial.id : undefined,
       qualityScore: quality, qualityClass: quality === undefined ? undefined : qualityClass(quality),
       alertCategory: category || undefined, qualityPenalty: category ? penalty ?? previous?.qualityPenalty ?? 1 : undefined,
       plotIds: [...new Set(text(row.plotids).split(/[;,\s]+/).filter(Boolean))],
@@ -109,7 +121,17 @@ export function applyManagementEdits(current: HarvestSnapshot, locationId: strin
   const activities = [...nextRecords.values()].sort((a, b) => b.id - a.id);
   const editedSchedule = [...nextPlans.values()];
   const schedule = shiftAfterSowing(current.activities, activities, scope, editedSchedule, rescheduled);
-  return { ...current, schedule, activities, updatedAt: new Date(now).toISOString() };
+  return { ...current, schedule, activities, trials: syncSowingMaturity(current.trials, current.activities, activities, schedule), updatedAt: new Date(now).toISOString() };
+}
+
+export function syncSowingMaturity(trials: HarvestSnapshot['trials'], previous: Activity[], next: Activity[], plans: PlannedActivity[]) {
+  return trials.map((trial) => {
+    const before = actualSowingDate(trial, previous, plans);
+    const after = actualSowingDate(trial, next, plans);
+    if (before === after) return trial;
+    const harvest = expectedMaturityDate(after ?? trial.sowing, trial.phenology);
+    return harvest ? { ...trial, harvest } : trial;
+  });
 }
 
 export function shiftAfterSowing(previous: Activity[], next: Activity[], trials: HarvestSnapshot['trials'], plans: PlannedActivity[], edits = new Set<string>()) {

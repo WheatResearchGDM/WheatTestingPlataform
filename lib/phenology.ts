@@ -63,14 +63,10 @@ export function readPhenologyProfiles() {
   return [...wheat, ...saved.filter((profile) => !ids.has(profile.id))];
 }
 
-export function profileForRha(profiles: PhenologyProfile[], region?: string, selectedId?: string) {
+export function profileForRha(profiles: PhenologyProfile[], region?: string) {
   const rha = normalizeRha(region);
-  const previous = profiles.find((profile) => profile.id === selectedId);
-  if (!rha) return previous;
-  const eligible = profiles.filter((profile) => normalizeRha(profile.region) === rha);
-  return eligible.find((profile) => profile.id === selectedId)
-    ?? (previous && eligible.find((profile) => cropKey(profile.crop) === cropKey(previous.crop)))
-    ?? eligible.find((profile) => cropKey(profile.crop) === 'trigo') ?? eligible[0];
+  if (!rha) return undefined;
+  return profiles.find((profile) => cropKey(profile.crop) === 'trigo' && normalizeRha(profile.region) === rha) ?? wheatCycleReference(rha);
 }
 
 export function phaseAtDay(profile: PhenologyProfile | undefined, days: number) {
@@ -79,7 +75,9 @@ export function phaseAtDay(profile: PhenologyProfile | undefined, days: number) 
 }
 
 export function phenologyCalendar(sowing: string, profile: PhenologyProfile) {
-  return profile.phases.map(({ name, day }) => ({ name, day, date: addDays(sowing, day) }));
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(sowing) || !Number.isFinite(Date.parse(sowing))) return [];
+  return profile.phases.filter(({ name, day }) => name.trim() && Number.isInteger(day) && day >= 0 && day <= 1000)
+    .map(({ name, day }) => ({ name, day, date: addDays(sowing, day) }));
 }
 
 const phaseKey = (name: string) => {
@@ -103,6 +101,15 @@ export function phenologyActivityOffset(profile: PhenologyProfile | undefined, s
   const regionalDay = phaseDay(profile, stage);
   const originalDay = originalPhaseDays[phaseKey(stage)];
   return regionalDay === undefined || originalDay === undefined ? originalOffset : Math.max(0, regionalDay + originalOffset - originalDay);
+}
+
+export function phaseTimingOffset(stage: string, legacyOffset: number) {
+  return legacyOffset - (originalPhaseDays[phaseKey(stage)] ?? 0);
+}
+
+export function expectedMaturityDate(sowing: string, profile?: PhenologyProfile) {
+  const maturity = phaseDay(profile, 'Maturidade') ?? phaseDay(profile, 'Colheita');
+  return sowing && maturity !== undefined ? addDays(sowing, maturity) : '';
 }
 
 export function validPhenologyProfile(profile: PhenologyProfile, otherProfiles: PhenologyProfile[]) {

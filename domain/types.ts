@@ -32,9 +32,9 @@ export type MacroStage = 'Semeadura' | 'Condução' | 'Colheita';
 
 export type PhenologyVisit = 'Semeadura' | 'Perfilhamento' | 'Alongamento' | 'Emborrachamento' | 'Espigamento' | 'Enchimento de grão' | 'Maturidade';
 
-export type Activity = { id: number; date: string; trial: string; type: string; owner: string; notes: string; stream?: ActivityStream; plannedId?: string; qualityScore?: number; qualityClass?: string; locationId?: string; mapId?: string; scope?: string; macroGroup?: MacroGroup; macroStage?: MacroStage; checks?: string[]; photos?: string[]; photoIds?: string[]; details?: Record<string, string>; alertCategory?: string; qualityPenalty?: number; plotIds?: string[] };
+export type Activity = { id: number; date: string; trial: string; type: string; owner: string; notes: string; stream?: ActivityStream; plannedId?: string; qualityScore?: number; qualityClass?: string; locationId?: string; mapId?: string; plantingDate?: string; plantingMapId?: string; plantingTrialId?: string; scope?: string; macroGroup?: MacroGroup; macroStage?: MacroStage; checks?: string[]; photos?: string[]; photoIds?: string[]; details?: Record<string, string>; alertCategory?: string; qualityPenalty?: number; plotIds?: string[] };
 
-export type PlannedActivity = { id: string; trialId: string; locationId?: string; areaCategory?: string; activityTemplateId?: string; activity: string; category: string; start: string; end: string; owner: string; priority: string; status: string; notes: string; originalStart: string; originalEnd: string; version: number };
+export type PlannedActivity = { id: string; trialId: string; stream?: ActivityStream; locationId?: string; areaCategory?: string; activityTemplateId?: string; activity: string; category: string; start: string; end: string; owner: string; priority: string; status: string; notes: string; originalStart: string; originalEnd: string; version: number };
 
 export type Trial = { id: string; name: string; type: string; subtype?: string; year: number; cycle: string; locationId: string; plots: number; sowing: string; harvest: string; owner: string; rawStatus: string; priority: string; notes: string; place: string; city: string; status: string; progress: number; next: string; nextDate: string; date: string; fieldName?: string; area?: number; mapId?: string; areaCategory?: string; issueCount?: number; affectedPlots?: string[]; lostPlots?: string[]; layoutPenalty?: number; phenology?: PhenologyProfile };
 
@@ -52,7 +52,7 @@ export type DynamicFieldType = 'text' | 'select' | 'number' | 'date';
 
 export type DynamicField = { id: string; label: string; type: DynamicFieldType; options: string[]; entity: ActivityStream | 'both'; visibleField: boolean; visibleOperational: boolean };
 
-export type ActivityTemplate = { id: string; name: string; stream: ActivityStream; stage: PhenologyVisit; offset: number; categories: string[]; enabled: boolean };
+export type ActivityTemplate = { id: string; name: string; stream: ActivityStream; stage: PhenologyVisit; offset: number; categories: string[]; enabled: boolean; description?: string; timing?: 'fromSowing' | 'fromStage'; excludedCategories?: string[] };
 
 export type AppRole = 'Administrador' | 'Gestor' | 'RA' | 'Técnico responsável';
 

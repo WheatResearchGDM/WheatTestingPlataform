@@ -963,3 +963,24 @@ button,input,select,textarea { font-family:Calibri,"Segoe UI",Arial,sans-serif; 
   .local-geographic-map { height: min(52vh, 540px); min-height: 300px; }
   .local-desktop-workspace .map-management-main { padding: 8px; }
 }
+
+.area-activity-workspace { display:grid; grid-template-columns:minmax(0, 1fr) minmax(270px, .65fr); gap:16px; align-items:start; }
+.area-activity-workspace:not(:has(> form)) { grid-template-columns:1fr; }
+.area-activity-folders, .history-table-panel { min-width:0; padding:18px; }
+.area-activity-folder { margin-top:8px; border:1px solid var(--line); background:#f7f9f5; border-radius:8px; padding:8px 12px; }
+.area-activity-folder > summary, .area-activity-stream > summary { cursor:pointer; font-weight:700; }
+.area-activity-folder > summary small { float:right; color:var(--muted); font-weight:500; }
+.area-activity-stream { padding:8px 0 4px 14px; }
+.area-activity-row { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 0; }
+.area-activity-row label { display:flex; align-items:center; gap:9px; }
+.area-activity-row small, .harvest-site-selection small { display:block; color:var(--muted); }
+.harvest-site-selection { padding:8px; border:1px solid var(--line); border-radius:8px; max-height:340px; overflow:auto; }
+.harvest-site-selection legend { padding:0 4px; font-weight:700; }
+.harvest-site-selection .clone-option { margin:5px 0; }
+.history-table-panel .form-grid { margin:10px 0; }
+.history-table-panel td { vertical-align:top; white-space:normal; min-width:100px; }
+.history-table-panel td:nth-child(9) { min-width:200px; }
+@media (max-width:850px) {
+  .area-activity-workspace { grid-template-columns:1fr; }
+  .area-activity-workspace > form { grid-row:1; }
+}
