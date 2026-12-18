@@ -7,6 +7,7 @@ import { normalizeRha } from './rha';
 import { actualSowingDate } from './fieldStatus';
 import { activityTemplateOffset, templateApplies } from './activityTemplates';
 import { trialIssuesFor } from './mapOccurrences';
+import { withTrialCodes } from './trialCode';
 
 export function buildFieldPlanning(payload: LayoutFinalization, current: HarvestSnapshot, templates: ActivityTemplate[], context: { program: 'U' | 'K' | 'X'; rha?: string; harvestName: string; profiles?: PhenologyProfile[] }): HarvestSnapshot {
   if (!payload.allocations.length) throw new Error('Defina pelo menos um ensaio antes de salvar.');
@@ -77,5 +78,6 @@ export function buildFieldPlanning(payload: LayoutFinalization, current: Harvest
   const localTrials = trials.filter((trial) => trial.locationId === payload.location.id);
   const location = { ...payload.location, ...existingLocation, city, program: existingLocation?.program ?? context.program, rha, region: rha, trials: localTrials.length, plots: localTrials.reduce((sum, trial) => sum + trial.plots, 0), status: existingLocation?.status ?? 'ok' as const };
   const rows = newTrials.map((trial, index) => ({ programa: location.program, local_codigo: location.id, local_nome: location.name, municipio: city, latitude: location.lat, longitude: location.lng, tipo_area: payload.areaType, rha_regiao: rha, mapa_id: payload.mapId, mapa_nome: payload.mapName, arquivo_croqui: payload.fileName, ensaio_codigo: trial.id, ensaio_nome: trial.name, grupo: group, parcela_inicial: payload.allocations[index].startPlotId, parcela_final: payload.allocations[index].endPlotId, parcelas: trial.plots, data_semeadura_prevista: payload.plannedSowingDate }));
-  return { locations: [...current.locations.filter((item) => item.id !== location.id), location], trials, schedule, activities: current.activities, source: [...current.source.filter((row) => !(String(row.local_codigo) === location.id && String(row.mapa_id) === payload.mapId && !protectedIds.has(String(row.ensaio_codigo)))), ...rows], updatedAt: new Date().toISOString() };
+  const locations = [...current.locations.filter((item) => item.id !== location.id), location];
+  return { locations, trials: withTrialCodes(trials, locations), schedule, activities: current.activities, source: [...current.source.filter((row) => !(String(row.local_codigo) === location.id && String(row.mapa_id) === payload.mapId && !protectedIds.has(String(row.ensaio_codigo)))), ...rows], updatedAt: new Date().toISOString() };
 }

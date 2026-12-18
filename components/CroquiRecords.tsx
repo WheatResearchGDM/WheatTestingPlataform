@@ -5,6 +5,7 @@ import type { Activity, PlannedActivity, Trial } from '../domain/types';
 import { stages, visitColumns, visitRow, type ManagementEdits, type VisitEdit } from '../lib/managementRecords';
 import { readCroquiWorkbook } from '../lib/siteWorkbook';
 import { todayIso } from '../lib/dates';
+import { displayTrialCode } from '../lib/trialCode';
 
 type Props = { harvestId: string; locationId: string; mapId: string; trials: Trial[]; records: Activity[]; plans: PlannedActivity[];
   locked: boolean; onSave: (edits: ManagementEdits) => void; onPlanned: (item: PlannedActivity) => void; };
@@ -17,7 +18,7 @@ export default function CroquiRecords({ harvestId, locationId, mapId, trials, re
   const [pending, setPending] = useState<ManagementEdits | null>(null);
   const [reading, setReading] = useState(false);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
-  const trialNames = new Map(trials.map((trial) => [trial.id, trial.name]));
+  const trialNames = new Map(trials.map((trial) => [trial.id, trial.name + ' · ' + displayTrialCode(trial)]));
   const matching = records.filter((item) => (item.stream ?? 'field') === stream);
   const draft = editing && visitRow(editing);
 
@@ -59,7 +60,7 @@ export default function CroquiRecords({ harvestId, locationId, mapId, trials, re
           {draft ? <input type="hidden" name="abrangencia" value={draft.abrangencia} /> : <label>Abrangência<select name="abrangencia"><option>Ensaio específico</option><option>Croqui inteiro</option></select></label>}
           {editing && <input type="hidden" name="visita_codigo" value={draft ? draft.visita_codigo : ''} />}
           <label>Ensaio{editing ? <><span>{trialNames.get(editing.trial)}</span><input type="hidden" name="ensaio_codigo" value={editing.trial} /></> :
-            <select name="ensaio_codigo" required>{trials.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>}</label>
+            <select name="ensaio_codigo" required>{trials.map((item) => <option key={item.id} value={item.id}>{item.name} · {displayTrialCode(item)}</option>)}</select>}</label>
           <label>Data realizada<input name="data_realizada" type="date" required defaultValue={draft ? draft.data_realizada : todayIso()} /></label>
           <label>Etapa<select name="etapa" value={stage} onChange={(event) => setStage(event.target.value)}>{stages.map((stage) => <option key={stage}>{stage}</option>)}</select></label>
           <label>{stream === 'field' ? 'Visita' : 'Operação'}<input name="atividade" required defaultValue={draft ? draft.atividade : ''} /></label>

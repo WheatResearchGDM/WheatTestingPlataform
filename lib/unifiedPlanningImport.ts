@@ -1,5 +1,6 @@
 import type { Activity, HarvestSnapshot, NetworkLocation, PlannedActivity, Trial } from '../domain/types';
 import { mergeRows, spreadsheetDate, unifiedRowKey, unifiedRowType, validateUnifiedSheet } from './managementSheet';
+import { withTrialCodes } from './trialCode';
 import { expectedMaturityDate, profileForRha, type PhenologyProfile } from './phenology';
 import { normalizeRha } from './rha';
 
@@ -148,7 +149,7 @@ export function buildUnifiedImport(rows: Row[], current: HarvestSnapshot, contex
   }
   return {
     locations: [...locations.values()].map((location) => ({ ...location, ...(counts.get(location.id) ?? { trials: 0, plots: 0 }) })),
-    trials: [...trials.values()], schedule: [...schedule.values()], activities: [...activities.values()],
+    trials: withTrialCodes([...trials.values()], [...locations.values()]), schedule: [...schedule.values()], activities: [...activities.values()],
     source: mergeRows(current.source, rows, unifiedRowKey), updatedAt: new Date(context.now).toISOString(),
   };
 }
