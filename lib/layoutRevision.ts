@@ -1,10 +1,11 @@
 import type { LayoutPlot, LayoutSnapshot, TrialAllocation } from '../domain/layout';
 import { categoryAllocationId } from './prepareLayout';
 import { normalizePlotId } from './plotDataLink';
-import { plotCellKey, plotIssueFor } from './plotIdentity';
+import { lastPlotColumn, latestStoredPlotIssue, plotCellKey } from './plotIdentity';
 
 export function carryPlotRecords(next: LayoutPlot[], previous: LayoutPlot[], history: LayoutSnapshot['plotHistory'], issues: LayoutSnapshot['plotIssues'], retainAssignments: boolean) {
   const byId = new Map<string, LayoutPlot[]>();
+  const previousByAnchor = new Map(previous.map((plot) => [plotCellKey(plot), plot]));
   const nextCounts = new Map<string, number>();
   for (const plot of previous) {
     const id = normalizePlotId(plot.plotId);
@@ -22,15 +23,27 @@ export function carryPlotRecords(next: LayoutPlot[], previous: LayoutPlot[], his
     const id = normalizePlotId(plot.plotId);
     const candidates = byId.get(id) ?? [];
     const key = plotCellKey(plot);
-    const previousPlot = candidates.length === 1 && nextCounts.get(id) === 1 ? candidates[0] : candidates.find((item) => plotCellKey(item) === key);
-    if (!previousPlot) return plot;
-    const previousKey = plotCellKey(previousPlot);
-    if (history?.[previousKey]?.length) plotHistory[key] = history[previousKey];
-    const issue = issues && plotIssueFor(issues, previousPlot);
-    if (issue) plotIssues[key] = issue;
-    const assignment = previousPlot.allocationId;
-    return { ...plot, genotype: plot.genotype || previousPlot.genotype, genealogy: plot.genealogy || previousPlot.genealogy,
-      ...(retainAssignments && assignment ? { trialId: assignment, allocationId: assignment } : {}) };
+    const previousPlots: LayoutPlot[] = [];
+    if (candidates.length === 1 && nextCounts.get(id) === 1) previousPlots.push(candidates[0]);
+    else for (let col = plot.col; col <= lastPlotColumn(plot); col += 1) {
+      const candidate = previousByAnchor.get(plotCellKey({ row: plot.row, col }));
+      if (candidate && normalizePlotId(candidate.plotId) === id) previousPlots.push(candidate);
+    }
+    if (!previousPlots.length) return plot;
+    const events = new Map(previousPlots.flatMap((item) =>
+      (history?.[plotCellKey(item)] ?? []).map((event) => [event.id, event] as const)));
+    if (events.size) plotHistory[key] = [...events.values()].sort((a, b) => a.recordedAt.localeCompare(b.recordedAt));
+    for (const item of previousPlots) {
+      const issue = issues && latestStoredPlotIssue(issues, item);
+      if (issue && (!plotIssues[key] || issue.updatedAt > plotIssues[key].updatedAt)) plotIssues[key] = issue;
+    }
+    const assignment = previousPlots.find((item) => item.allocationId)?.allocationId;
+    return {
+      ...plot,
+      genotype: plot.genotype || previousPlots.find((item) => item.genotype)?.genotype || '',
+      genealogy: plot.genealogy || previousPlots.find((item) => item.genealogy)?.genealogy,
+      ...(retainAssignments && assignment ? { trialId: assignment, allocationId: assignment } : {}),
+    };
   });
   return { plots, plotHistory, plotIssues };
 }

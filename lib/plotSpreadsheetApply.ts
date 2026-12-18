@@ -11,7 +11,7 @@ export function spreadsheetTargets(snapshot: Pick<LayoutSnapshot, 'plots' | 'set
   const names = new Map(snapshot.allocations?.map((allocation) => [allocation.id, [allocation.name, allocation.code]]));
   return (snapshot.plots ?? []).filter((plot) => !isUtilityId(plot.plotId)).map((plot) => {
     const id = plot.allocationId ?? plot.trialId;
-    return { key: plotCellKey(plot), plotId: plot.plotId, row: plot.row, col: plot.col,
+    return { key: plotCellKey(plot), plotId: plot.plotId, row: plot.row, col: plot.col, colSpan: plot.colSpan,
       trialAliases: [id, snapshot.settings?.trialLabels?.[id] ?? '', ...(names.get(id) ?? []), id === 'UNASSIGNED' ? defaultTrial : ''].filter(Boolean) };
   });
 }

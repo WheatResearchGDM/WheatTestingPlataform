@@ -1,5 +1,7 @@
 import type { Cell, Worksheet } from 'exceljs';
 import type { LayoutPlot } from '../domain/layout';
+import { normalizePlotId } from './plotDataLink';
+import { isUtilityId } from './layoutValidation';
 
 
 export function spreadsheetText(cell: Cell): string {
@@ -20,18 +22,23 @@ export function spreadsheetText(cell: Cell): string {
 
 /** Visit occupied cells only; formatting far outside the field cannot create huge grids. */
 export function parsePlantingSheet(sheet: Worksheet, fillColor: (fill: unknown) => string | undefined): LayoutPlot[] {
-  const cells: Array<{ id: string; row: number; col: number; color?: string }> = [];
-  let lastRow = 0;
+  const cells: Array<{ id: string; key: string; row: number; col: number; span: number; color?: string }> = [];
+  let lastRow = 0, occupied = 0;
   sheet.eachRow((row, rowNumber) => row.eachCell((cell, col) => {
     const id = spreadsheetText(cell);
     if (!id) return;
-    if (cells.length >= 50000) throw new Error('Divida o arquivo em mapas de até 50.000 parcelas.');
+    if (++occupied > 50000) throw new Error('Divida o arquivo em mapas com até 50.000 células preenchidas.');
     lastRow = Math.max(lastRow, rowNumber);
-    cells.push({ id, row: rowNumber, col, color: fillColor(cell.fill) });
+    const key = normalizePlotId(id);
+    const previous = cells.at(-1);
+    if (previous && previous.row === rowNumber && previous.col + previous.span === col && previous.key === key && !isUtilityId(id)) {
+      previous.span += 1;
+      previous.color ??= fillColor(cell.fill);
+    } else cells.push({ id, key, row: rowNumber, col, span: 1, color: fillColor(cell.fill) });
   }));
   if (!cells.length) throw new Error('Nenhuma parcela foi encontrada na primeira aba.');
   return cells.map((cell) => {
     const utility = /PULV/i.test(cell.id) ? 'PULV' : /LNX/i.test(cell.id) ? 'LNX' : 'UNASSIGNED';
-    return { plotId: cell.id, row: lastRow - cell.row + 1, col: cell.col, genotype: '', trialId: utility, sourceTrialId: utility, excelColor: cell.color };
+    return { plotId: cell.id, row: lastRow - cell.row + 1, col: cell.col, ...(cell.span > 1 ? { colSpan: cell.span } : {}), genotype: '', trialId: utility, sourceTrialId: utility, excelColor: cell.color };
   });
 }

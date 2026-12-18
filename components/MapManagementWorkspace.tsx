@@ -11,9 +11,9 @@ import { getMapFolderId, getMapFolderName } from '../lib/mapFolders';
 import { defaultTrialMapColor } from '../lib/trialMapColors';
 import { locateMapCell, type MapCanvasGeometry } from '../lib/mapCanvasGeometry';
 import { classifyTrialMapGroups, mapTrialGroups } from '../lib/trialMapGroups';
-import { plotCellKey } from '../lib/plotIdentity';
+import { indexPlotCells, plotCellKey } from '../lib/plotIdentity';
 import { applySpreadsheetData, plotSpreadsheetInfo, spreadsheetTargets } from '../lib/plotSpreadsheetApply';
-import { projectLayoutPlots } from '../lib/layoutGeometry';
+import { layoutGridBounds, plotGridRectangle, projectLayoutPlots } from '../lib/layoutGeometry';
 import { prepareLayout } from '../lib/prepareLayout';
 import { profileForRha, readPhenologyProfiles } from '../lib/phenology';
 import { normalizeRha, rhaName } from '../lib/rha';
@@ -48,7 +48,7 @@ function PlotCanvas({ snapshot, focusedAllocationId, selectedPlotId, onSelectPlo
   const settings = snapshot?.settings;
   const allocations = snapshot?.allocations ?? [];
   const allocationColors = useMemo(() => new Map(allocations.map((allocation, index) => [allocation.id, mapTrialColor(allocation.name, allocations, index)])), [allocations]);
-  const grid = useMemo(() => new Map(plots.map((plot) => [plot.row + ':' + plot.col, plot])), [plots]);
+  const grid = useMemo(() => indexPlotCells(plots), [plots]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -71,7 +71,7 @@ function PlotCanvas({ snapshot, focusedAllocationId, selectedPlotId, onSelectPlo
       ctx.fillRect(0, 0, rect.width, rect.height);
       if (!plots.length) { transform = null; return; }
 
-      const extents = plots.reduce((current, plot) => ({ row: Math.max(current.row, plot.row), col: Math.max(current.col, plot.col) }), { row: 1, col: 1 });
+      const extents = layoutGridBounds(plots);
       const maxRow = extents.row;
       const maxCol = extents.col;
       const plotLength = Math.max(.1, settings?.plotLength ?? 1);
@@ -84,29 +84,27 @@ function PlotCanvas({ snapshot, focusedAllocationId, selectedPlotId, onSelectPlo
       const rotation = (settings?.rotation ?? 0) * Math.PI / 180;
       const flipX = settings?.flipX ?? false;
       const flipY = settings?.flipY ?? false;
-      transform = { width: rect.width, height: rect.height, scale, totalX, totalY, maxRow, maxCol, plotLength, plotWidth, gapLength, gapWidth, rotation, flipX, flipY };
+      const geometry = { width: rect.width, height: rect.height, scale, totalX, totalY, maxRow, maxCol, plotLength, plotWidth, gapLength, gapWidth, rotation, flipX, flipY };
+      transform = geometry;
 
       ctx.save();
       ctx.translate(rect.width / 2, rect.height / 2);
       ctx.rotate(rotation);
       ctx.scale(scale, scale);
       ctx.translate(-totalX / 2, -totalY / 2);
-      const cellPixels = Math.min(plotLength, plotWidth) * scale;
       for (let index = 0; index < plots.length; index += 1) {
         const plot = plots[index];
-        const col = flipX ? maxCol - plot.col : plot.col - 1;
-        const row = flipY ? plot.row - 1 : maxRow - plot.row;
-        const x = col * (plotLength + gapLength);
-        const y = row * (plotWidth + gapWidth);
+        const { x, y, length } = plotGridRectangle(plot, geometry);
+        const cellPixels = Math.min(length, plotWidth) * scale;
         const allocationId = plot.allocationId ?? plot.trialId;
         const color = allocationColors.get(allocationId) ?? (allocationId === 'UNASSIGNED' ? '#aeb8b0' : allocationId === 'PULV' ? '#212121' : allocationId === 'LNX' ? '#d7b229' : mapTrialColor(allocationId, allocations, index));
         ctx.globalAlpha = focusedAllocationId && allocationId !== focusedAllocationId ? .22 : 1;
         ctx.fillStyle = color;
-        ctx.fillRect(x, y, plotLength, plotWidth);
+        ctx.fillRect(x, y, length, plotWidth);
         if (cellPixels > 3) {
           ctx.strokeStyle = 'rgba(255,255,255,.8)';
           ctx.lineWidth = .5 / scale;
-          ctx.strokeRect(x, y, plotLength, plotWidth);
+          ctx.strokeRect(x, y, length, plotWidth);
         }
         if (settings?.showPlotIds && cellPixels >= 34) {
           ctx.globalAlpha = 1;
@@ -114,13 +112,13 @@ function PlotCanvas({ snapshot, focusedAllocationId, selectedPlotId, onSelectPlo
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.font = Math.max(.25, Math.min(plotWidth * .7, 11 / scale)) + 'px sans-serif';
-          ctx.fillText(plot.plotId, x + plotLength / 2, y + plotWidth / 2, plotLength);
+          ctx.fillText(plot.plotId, x + length / 2, y + plotWidth / 2, length);
         }
         if (plot.row + ':' + plot.col === selectedPlotId) {
           ctx.globalAlpha = 1;
           ctx.strokeStyle = '#122e24';
           ctx.lineWidth = 2 / scale;
-          ctx.strokeRect(x, y, plotLength, plotWidth);
+          ctx.strokeRect(x, y, length, plotWidth);
         }
       }
       ctx.restore();
@@ -133,9 +131,12 @@ function PlotCanvas({ snapshot, focusedAllocationId, selectedPlotId, onSelectPlo
     const handleClick = (event: MouseEvent) => {
       if (!transform || !plots.length) return;
       const bounds = canvas.getBoundingClientRect();
-      const cell = locateMapCell(event.clientX - bounds.left, event.clientY - bounds.top, transform);
+      const cell = locateMapCell(event.clientX - bounds.left, event.clientY - bounds.top, transform, (row, col, nextCol) => {
+        const current = grid.get(plotCellKey({ row, col }));
+        return current !== undefined && current === grid.get(plotCellKey({ row, col: nextCol }));
+      });
       if (!cell) return;
-      const plot = grid.get(cell.row + ':' + cell.col);
+      const plot = grid.get(plotCellKey(cell));
       if (plot) onSelectPlot(plot);
     };
     canvas.addEventListener('click', handleClick);

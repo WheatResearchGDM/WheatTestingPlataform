@@ -27,7 +27,7 @@ Esta rodada revisa os fluxos existentes e reorganiza seus pontos críticos, pres
 - Mapas, ensaios, atividades, planejamento e metadados da safra são gravados em lote nos fluxos principais. Falha de gravação restaura os valores anteriores antes de apresentar erro. Isso protege contra falhas síncronas; localStorage não é um banco transacional resistente a fechamento abrupto do navegador.
 - Editar o croqui preserva atividades concluídas, datas realizadas e registros existentes. Remover um ensaio com registros durante uma edição é bloqueado; a exclusão explícita permanece no gerenciamento.
 - Reordenar a lista não muda a identificação do ensaio. Mapas anteriores continuam sendo lidos.
-- A importação visita células ocupadas, preserva zeros à esquerda e cores e ignora formatação distante da grade. PlotIDs repetidos geram aviso que pode ser ignorado; cada célula mantém sua própria seleção e ocorrência. Parcelas sem ensaio, dimensões inválidas e datas inválidas impedem a conclusão com mensagem clara.
+- A importação visita células ocupadas, preserva zeros à esquerda e cores e ignora formatação distante da grade. Na importação da grade, PlotIDs iguais em colunas consecutivas da mesma linha agrupam-se em uma parcela com a extensão das células. Duplicatas em outras posições seguem separadas. Parcelas sem ensaio, dimensões inválidas e datas inválidas impedem a conclusão com mensagem clara.
 - Importações antigas não são aplicadas a outro mapa quando o usuário troca de contexto.
 - Semeadura e colheita usam registros operacionais. Datas previstas não contam como execução. Atrasos usam a data atual de São Paulo.
 - Exclusão de local remove também o catálogo de croquis. Exclusão de ensaio libera suas parcelas no mapa para impedir recriação acidental.
@@ -59,7 +59,7 @@ A nota geral de severidade é única. Quando há doenças, o registro permite se
 
 | Fluxo revisado | Como opera |
 | --- | --- |
-| Grade de plantio | Importa as células da aba XLSX escolhida. O vínculo de parcelas usa PlotID e mantém a posição da célula para IDs repetidos. |
+| Grade de plantio | Importa a aba XLSX escolhida e agrupa PlotIDs consecutivos na mesma linha. ROW e COL do modelo identificam o início da parcela e as duplicatas em outras posições seguem separadas. |
 | Croqui por lista | Aceita CSV e XLSX com PlotID, Ensaio e Genótipo. Pedigree ou Genealogia são opcionais. |
 | Dados das parcelas | Importa CSV ou XLSX pelo PlotID, com ROW e COL para ambiguidades. O modelo XLSX do croqui permite testar o retorno do arquivo preenchido. |
 | Ocorrências de campo | Exporta Excel com a situação por parcela e o histórico com a abrangência original. |

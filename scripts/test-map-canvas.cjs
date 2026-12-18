@@ -11,3 +11,25 @@ assertCell(locateMapCell(86, 59, { ...base, flipX: true }), { row: 1, col: 1 }, 
 assertCell(locateMapCell(14, 41, { ...base, flipY: true }), { row: 1, col: 1 }, 'vertical flip');
 assert.equal(locateMapCell(0, 0, base), null);
 console.log('Lightweight map canvas hit-testing passed for rotation, flips, boundaries, and gaps.');
+
+const { layoutGridBounds, plotGridRectangle, projectLayoutPlots } = load('lib/layoutGeometry.ts');
+const { indexPlotCells, plotCellKey } = load('lib/plotIdentity.ts');
+const span = { plotId: '01', row: 1, col: 1, colSpan: 2, trialId: 'A', genotype: '' };
+const separate = { plotId: '02', row: 1, col: 3, trialId: 'A', genotype: '' };
+const gridPlots = [span, separate];
+const index = indexPlotCells(gridPlots);
+const same = (row, col, next) => {
+  const first = index.get(plotCellKey({ row, col }));
+  return first !== undefined && first === index.get(plotCellKey({ row, col: next }));
+};
+assert.equal(layoutGridBounds([span]).col, 2);
+assertCell(plotGridRectangle(span, base), { x: 0, y: 6, length: 22 }, 'two cells with the inner gap filled');
+assertCell(plotGridRectangle(span, { ...base, flipX: true }), { x: 12, y: 6, length: 22 }, 'flip uses the end column of the parcel');
+const point = (cell) => index.get(plotCellKey(cell));
+assert.equal(point(locateMapCell(30.5, 59, base, same)), span, 'inside the former inner gap');
+assert.equal(point(locateMapCell(50, 59, base, same)), span, 'click in the second cell of a grouped plot');
+assert.equal(locateMapCell(66, 59, base, same), null, 'the exterior gap is preserved');
+assert.equal(point(locateMapCell(69, 59, { ...base, flipX: true }, same)), span, 'flipped internal gap');
+const polygon = projectLayoutPlots(gridPlots, { plotLength: 10, plotWidth: 5, gapLength: 2 }, [0, 0])(span);
+assert.ok(Math.abs((polygon.positions[1][1] - polygon.positions[0][1]) * 111111 - 22) < 1e-8);
+console.log('Grouped geometry verified in canvas, geographic projection and flipped hit tests.');

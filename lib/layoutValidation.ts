@@ -1,4 +1,5 @@
 import type { LayoutSnapshot } from '../domain/layout';
+import { lastPlotColumn, plotCellKey } from './plotIdentity';
 
 export function isUtilityId(value: string) { return /PULV|LNX/i.test(value); }
 export function validateLayout(snapshot: LayoutSnapshot) {
@@ -20,9 +21,13 @@ export function validateLayout(snapshot: LayoutSnapshot) {
   const positions = new Set<string>();
   for (const plot of plots) {
     if (![plot.row, plot.col].every((n) => Number.isInteger(n) && n > 0)) throw new Error(`Posição inválida no PlotID ${plot.plotId}.`);
-    const cell = `${plot.row}:${plot.col}`;
-    if (positions.has(cell)) throw new Error(`Duas parcelas ocupam a mesma célula: ${cell}.`);
-    positions.add(cell);
+    const span = plot.colSpan ?? 1;
+    if (!Number.isInteger(span) || span < 1 || span > 50000) throw new Error('Extensão inválida no PlotID ' + plot.plotId + '.');
+    for (let col = plot.col; col <= lastPlotColumn(plot); col += 1) {
+      const cell = plotCellKey({ row: plot.row, col });
+      if (positions.has(cell)) throw new Error('Duas parcelas ocupam a mesma célula: ' + plot.row + ':' + col + '.');
+      positions.add(cell);
+    }
     if (isUtilityId(plot.plotId)) continue;
     if (!plot.plotId.trim()) throw new Error('Preencha o PlotID da parcela.');
     if (!ids.has(plot.allocationId ?? plot.trialId)) throw new Error(`O PlotID ${plot.plotId} ainda não está vinculado a um ensaio.`);
