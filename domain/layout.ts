@@ -1,4 +1,5 @@
 import type { PhenologyProfile } from '../lib/phenology';
+import type { RhaCode } from '../lib/rha';
 
 export type LayoutPlot = { plotId: string; row: number; col: number; genotype: string; genealogy?: string; trialId: string; sourceTrialId?: string; allocationId?: string; excelColor?: string };
 
@@ -13,7 +14,7 @@ export type PlotHistoryEntry = { id: string; kind: IssueKind | 'Upload de dados'
 
 export type LayoutSettings = { generatedFromList?: boolean; widthHorizontal?: boolean; plotLength: number; plotWidth: number; gapLength: number; gapWidth: number; rotation: number; flipX: boolean; flipY: boolean; mapStyle: MapStyle; showPlotIds: boolean; center: [number, number]; trialLabels: Record<string, string>; trialVisibility: Record<string, boolean> };
 
-export type AreaMetadata = { city: string; areaType: string; plannedSowingDate: string; detectionThreshold: number; mapId?: string; mapName?: string; trialName?: string; phenologyProfileId?: string };
+export type AreaMetadata = { city: string; areaType: string; plannedSowingDate: string; detectionThreshold: number; mapId?: string; mapName?: string; trialName?: string; rha?: RhaCode; phenologyProfileId?: string };
 
 export type LayoutSnapshot = { plots: LayoutPlot[] | null; fileName: string; savedAt: string; settings?: Partial<LayoutSettings>; allocations?: TrialAllocation[]; plotIssues?: Record<string, PlotIssue>; plotHistory?: Record<string, PlotHistoryEntry[]>; trialHistory?: Record<string, PlotHistoryEntry[]>; metadata?: AreaMetadata };
 

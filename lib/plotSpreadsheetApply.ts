@@ -25,6 +25,7 @@ export function applySpreadsheetData(snapshot: Pick<LayoutSnapshot, 'plots' | 'a
   const byName = new Map<string, TrialAllocation>();
   const ids = new Set(allocations.map((item) => item.id));
   const colors = new Set(allocations.map((item) => item.color));
+  const category = allocations.find((item) => item.id === categoryAllocationId);
   const named = allocations.filter((item) => item.id !== categoryAllocationId);
   for (const item of named) byName.set(normalizePlotId(item.name), item);
   for (const item of named) if (!byName.has(normalizePlotId(item.code))) byName.set(normalizePlotId(item.code), item);
@@ -46,7 +47,8 @@ export function applySpreadsheetData(snapshot: Pick<LayoutSnapshot, 'plots' | 'a
     const name = result.trialsByCell[key];
     if (!name) return next;
     const trialKey = normalizePlotId(name);
-    let allocation = byName.get(trialKey);
+    const currentId = plot.allocationId ?? plot.trialId;
+    let allocation = currentId === categoryAllocationId && category && normalizePlotId(category.name) === trialKey ? category : byName.get(trialKey);
     if (!allocation) {
       const baseId = 'PLANILHA-' + encodeURIComponent(trialKey);
       let id = baseId, suffix = 2;

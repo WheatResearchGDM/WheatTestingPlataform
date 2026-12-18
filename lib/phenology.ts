@@ -1,6 +1,7 @@
 import { addDays } from './dates';
 import { normalizeSpreadsheetHeader } from './plotDataLink';
 import { readArray } from './storage';
+import { normalizeRha, rhas } from './rha';
 
 export type PhenologyPhase = { name: string; day: number };
 export type PhenologyProfile = { id: string; crop: string; region: string; phases: PhenologyPhase[]; example?: boolean };
@@ -12,19 +13,40 @@ const examples: [string, string, number[]][] = [
   ['pr', 'Paraná', [0, 6, 22, 37, 54, 76, 82, 95, 125]],
   ['cerrado', 'Cerrado', [0, 5, 19, 31, 45, 63, 69, 80, 107]],
 ];
-const initialProfiles: PhenologyProfile[] = examples.map(([id, region, days]) => ({
+const legacyProfiles: PhenologyProfile[] = examples.map(([id, region, days]) => ({
   id: 'trigo-' + id, crop: 'Trigo', region, example: true, phases: wheatPhases.map((name, i) => ({ name, day: days[i] })),
 }));
 
+const referenceDays = [0, 7, 20, 35, 50, 70, 76, 90, 120];
+const initialRhaProfiles: PhenologyProfile[] = rhas.map(({ code, label }) => ({
+  id: 'trigo-' + code.toLowerCase(), crop: 'Trigo', region: label, example: true,
+  phases: wheatPhases.map((name, i) => ({ name, day: referenceDays[i] })),
+}));
+
+const cropKey = (crop: string) => normalizeSpreadsheetHeader(crop);
+const regionKey = (region: string) => normalizeRha(region) ?? normalizeSpreadsheetHeader(region);
+
 export function readPhenologyProfiles() {
-  return readArray<PhenologyProfile>(phenologyStorageKey, initialProfiles);
+  const saved = readArray<PhenologyProfile>(phenologyStorageKey, legacyProfiles);
+  const wheat = initialRhaProfiles.map((initial) => saved.find((profile) =>
+    cropKey(profile.crop) === 'trigo' && normalizeRha(profile.region) === normalizeRha(initial.region)) ?? initial);
+  const ids = new Set(wheat.map((profile) => profile.id));
+  return [...wheat, ...saved.filter((profile) => !ids.has(profile.id))];
 }
 
-export function defaultPhenologyProfile(city: string) {
-  const uf = city.match(/(?:\s-\s|\/)([A-Z]{2})\s*$/i)?.[1]?.toUpperCase();
-  if (uf === 'PR') return 'trigo-pr';
-  if (['RS', 'SC'].includes(uf ?? '')) return 'trigo-sul';
-  return '';
+export function profileForRha(profiles: PhenologyProfile[], region?: string, selectedId?: string) {
+  const rha = normalizeRha(region);
+  const previous = profiles.find((profile) => profile.id === selectedId);
+  if (!rha) return previous;
+  const eligible = profiles.filter((profile) => normalizeRha(profile.region) === rha);
+  return eligible.find((profile) => profile.id === selectedId)
+    ?? (previous && eligible.find((profile) => cropKey(profile.crop) === cropKey(previous.crop)))
+    ?? eligible.find((profile) => cropKey(profile.crop) === 'trigo') ?? eligible[0];
+}
+
+export function phaseAtDay(profile: PhenologyProfile | undefined, days: number) {
+  if (!Number.isFinite(days)) return undefined;
+  return profile?.phases.filter((phase) => phase.day <= days).at(-1)?.name;
 }
 
 export function phenologyCalendar(sowing: string, profile: PhenologyProfile) {
@@ -62,7 +84,7 @@ export function validPhenologyProfile(profile: PhenologyProfile, otherProfiles: 
   const keys = profile.phases.map(({ name }) => phaseKey(name));
   if (new Set(keys).size !== keys.length) throw new Error('Cada fase precisa ter um nome único.');
   if (profile.phases.some(({ day }, index) => index > 0 && day < profile.phases[index - 1].day)) throw new Error('Organize as fases em ordem crescente de dias.');
-  if (otherProfiles.some((item) => item.id !== profile.id && normalizeSpreadsheetHeader(item.crop) === normalizeSpreadsheetHeader(profile.crop) && normalizeSpreadsheetHeader(item.region) === normalizeSpreadsheetHeader(profile.region))) {
-    throw new Error('Já existe um perfil para esta cultura e macrorregião. Selecione-o para editar.');
+  if (otherProfiles.some((item) => item.id !== profile.id && cropKey(item.crop) === cropKey(profile.crop) && regionKey(item.region) === regionKey(profile.region))) {
+    throw new Error('Já existe um perfil para esta cultura e região. Selecione-o para editar.');
   }
 }
