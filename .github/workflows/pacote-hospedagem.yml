@@ -26,9 +26,9 @@ jobs:
         run: |
           pnpm build:github-pages
           test -f dist/github-pages/sw.js
-          rg -q 'src="/ensaios/assets/' dist/github-pages/index.html
-          rg -q 'href="/ensaios/favicon.svg"' dist/github-pages/index.html
-          rg -q 'href="/ensaios/manifest.webmanifest"' dist/github-pages/index.html
+          grep -Fq 'src="/ensaios/assets/' dist/github-pages/index.html
+          grep -Fq 'href="/ensaios/favicon.svg"' dist/github-pages/index.html
+          grep -Fq 'href="/ensaios/manifest.webmanifest"' dist/github-pages/index.html
       - name: Gerar versão estática para a raiz
         env:
           WHEAT_BASE_PATH: /
@@ -38,9 +38,9 @@ jobs:
           test -f dist/github-pages/sw.js
           test -f dist/github-pages/manifest.webmanifest
           test -f dist/github-pages/wheat-testing-brazil-logo-white.png
-          rg -q 'src="/assets/' dist/github-pages/index.html
-          rg -q 'href="/favicon.svg"' dist/github-pages/index.html
-          rg -q 'href="/manifest.webmanifest"' dist/github-pages/index.html
+          grep -Fq 'src="/assets/' dist/github-pages/index.html
+          grep -Fq 'href="/favicon.svg"' dist/github-pages/index.html
+          grep -Fq 'href="/manifest.webmanifest"' dist/github-pages/index.html
       - name: Montar pacote de hospedagem
         run: |
           mkdir -p pacote/codigo-fonte pacote/site-estatico
