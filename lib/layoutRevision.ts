@@ -30,9 +30,14 @@ export function carryPlotRecords(next: LayoutPlot[], previous: LayoutPlot[], his
       if (candidate && normalizePlotId(candidate.plotId) === id) previousPlots.push(candidate);
     }
     if (!previousPlots.length) return plot;
-    const events = new Map(previousPlots.flatMap((item) =>
-      (history?.[plotCellKey(item)] ?? []).map((event) => [event.id, event] as const)));
-    if (events.size) plotHistory[key] = [...events.values()].sort((a, b) => a.recordedAt.localeCompare(b.recordedAt));
+    if (previousPlots.length === 1) {
+      const events = history?.[plotCellKey(previousPlots[0])];
+      if (events) plotHistory[key] = events;
+    } else {
+      const events = new Map(previousPlots.flatMap((item) =>
+        (history?.[plotCellKey(item)] ?? []).map((event) => [event.id, event] as const)));
+      if (events.size) plotHistory[key] = [...events.values()].sort((a, b) => a.recordedAt.localeCompare(b.recordedAt));
+    }
     for (const item of previousPlots) {
       const issue = issues && latestStoredPlotIssue(issues, item);
       if (issue && (!plotIssues[key] || issue.updatedAt > plotIssues[key].updatedAt)) plotIssues[key] = issue;
