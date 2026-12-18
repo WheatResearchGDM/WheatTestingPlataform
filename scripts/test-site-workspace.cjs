@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const load = require('./load-typescript.cjs')();
 const { indexVisiblePlots } = load('lib/visiblePlots.ts');
 const { moveLayoutPlot } = load('lib/moveLayoutPlot.ts');
+const { plotCellKey } = load('lib/plotIdentity.ts');
 const { projectLayoutPlots } = load('lib/layoutGeometry.ts');
 const { summarizeNetwork, meanQuality } = load('lib/networkSummary.ts');
 const { applyManagementEdits, planRow } = load('lib/managementRecords.ts');
@@ -21,17 +22,18 @@ async function run() {
     { ...plots[1], plotId: 'B', row: 1, col: 1, colSpan: 2 },
     { ...plots[2], plotId: 'C', row: 1, col: 3 },
   ];
-  const move = { plots: original, plotHistory: { '2:1': [{ id: 'history-A' }] }, plotIssues: { '1:1': { kind: 'Alerta' } },
-    key: '2:1', row: 1, col: 1, swap: true };
+  const startCell = plotCellKey(original[0]), endCell = plotCellKey(original[1]);
+  const move = { plots: original, plotHistory: { [startCell]: [{ id: 'history-A' }] }, plotIssues: { [endCell]: { kind: 'Alerta' } },
+    key: startCell, row: 1, col: 1, swap: true };
   const swapped = moveLayoutPlot(move);
   assert.equal(swapped.plots[0].row, 1);
   assert.equal(swapped.plots[1].row, 2);
-  assert.equal(swapped.plotHistory['1:1'][0].id, 'history-A');
-  assert.equal(swapped.plotIssues['2:1'].kind, 'Alerta');
+  assert.equal(swapped.plotHistory[endCell][0].id, 'history-A');
+  assert.equal(swapped.plotIssues[startCell].kind, 'Alerta');
   assert.throws(() => moveLayoutPlot({ ...move, swap: false }), /destino está ocupado/);
   assert.throws(() => moveLayoutPlot({ ...move, col: 3 }), /dentro da grade/);
   const sparse = [original[0], original[2]];
-  const moved = moveLayoutPlot({ plots: sparse, key: '2:1', row: 1, col: 1, swap: false });
+  const moved = moveLayoutPlot({ plots: sparse, key: startCell, row: 1, col: 1, swap: false });
   const center = [-28, -52];
   const before = projectLayoutPlots(sparse, {}, center)(sparse[1]).positions;
   const after = projectLayoutPlots(moved.plots, { gridBounds: moved.gridBounds }, center)(moved.plots[1]).positions;
