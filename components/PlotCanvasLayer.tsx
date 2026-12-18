@@ -17,13 +17,14 @@ type Props = {
   selected?: string;
   fit?: boolean;
   onSelect: (plot: LayoutPlot) => void;
+  interactive?: boolean;
   issueColor?: (plot: LayoutPlot) => string;
 };
 
-export default function PlotCanvasLayer({ plots, settings, center, colors, focused, selected, fit, onSelect, issueColor }: Props) {
+export default function PlotCanvasLayer({ plots, settings, center, colors, focused, selected, fit, onSelect, interactive = true, issueColor }: Props) {
   const map = useMap();
   const data = useMemo(() => indexVisiblePlots(plots, settings),
-    [plots, settings.plotLength, settings.plotWidth, settings.gapLength, settings.gapWidth, settings.flipX, settings.flipY]);
+    [plots, settings.plotLength, settings.plotWidth, settings.gapLength, settings.gapWidth, settings.flipX, settings.flipY, settings.gridBounds]);
   const { width, height, plotWidth, visit } = data;
   const rotation = settings.rotation ?? 0;
   const project = useMemo(() => {
@@ -36,8 +37,8 @@ export default function PlotCanvasLayer({ plots, settings, center, colors, focus
     };
   }, [rotation, center[0], center[1], width, height]);
   const redraw = useRef<(() => void) | null>(null);
-  const current = useRef({ colors, focused, selected, issueColor, onSelect, settings });
-  current.current = { colors, focused, selected, issueColor, onSelect, settings };
+  const current = useRef({ colors, focused, selected, issueColor, onSelect, settings, interactive });
+  current.current = { colors, focused, selected, issueColor, onSelect, settings, interactive };
 
   useEffect(() => {
     if (fit && plots.length) map.fitBounds(latLngBounds([project(0, 0), project(width, 0), project(0, height), project(width, height)]), { padding: [24, 24], maxZoom: 21, animate: false });
@@ -55,7 +56,7 @@ export default function PlotCanvasLayer({ plots, settings, center, colors, focus
     pane.appendChild(canvas);
     let frame = 0;
     const local = () => {
-      const origin = map.project(map.getCenter()).subtract(map.getSize().divideBy(2));
+      const origin = map.getPixelOrigin().add(map.containerPointToLayerPoint([0, 0]));
       const at = (point: Point) => map.project(point).subtract(origin);
       const p = at(project(0, 0)), u = at(project(Math.min(width, 10), 0)), v = at(project(0, Math.min(height, 10)));
       const a = (u.x - p.x) / Math.min(width, 10), b = (u.y - p.y) / Math.min(width, 10);
@@ -69,6 +70,10 @@ export default function PlotCanvasLayer({ plots, settings, center, colors, focus
       const size = map.getSize();
       if (!size.x || !size.y) return;
       DomUtil.setPosition(canvas, map.containerPointToLayerPoint([0, 0]));
+      // A Leaflet pane has no intrinsic size; CSS percentages on the overlay resolve to zero.
+      const cssWidth = size.x + 'px', cssHeight = size.y + 'px';
+      if (canvas.style.width !== cssWidth) canvas.style.width = cssWidth;
+      if (canvas.style.height !== cssHeight) canvas.style.height = cssHeight;
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       const w = Math.round(size.x * dpr), h = Math.round(size.y * dpr);
       if (canvas.width !== w) canvas.width = w;
@@ -77,6 +82,7 @@ export default function PlotCanvasLayer({ plots, settings, center, colors, focus
       if (!ctx) return;
       ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, w, h);
       const { p, a, b, c, d, inverse } = local();
+      if (!Number.isFinite(a * d - b * c) || Math.abs(a * d - b * c) < Number.EPSILON) return;
       const corners = [inverse(0, 0), inverse(size.x, 0), inverse(size.x, size.y), inverse(0, size.y)];
       const xs = corners.map(([x]) => x), ys = corners.map(([, y]) => y);
       const { colors, focused, selected, issueColor, settings } = current.current;
@@ -103,6 +109,7 @@ export default function PlotCanvasLayer({ plots, settings, center, colors, focus
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(render); };
     const click = (event: LeafletEvent) => {
+      if (!current.current.interactive) return;
       const { x: screenX, y: screenY } = (event as LeafletMouseEvent).containerPoint;
       const [x, y] = local().inverse(screenX, screenY);
       visit(x, y, x, y, ({ plot, x: left, y: top, length }) => {
@@ -112,8 +119,14 @@ export default function PlotCanvasLayer({ plots, settings, center, colors, focus
     };
     redraw.current = schedule;
     map.on('move zoom resize', schedule); map.on('click', click);
+    const observer = new ResizeObserver(() => {
+      map.invalidateSize({ pan: false, debounceMoveend: true });
+      schedule();
+    });
+    observer.observe(map.getContainer());
     schedule();
     return () => {
+      observer.disconnect();
       cancelAnimationFrame(frame); map.off('move zoom resize', schedule); map.off('click', click);
       canvas.remove(); redraw.current = null;
     };

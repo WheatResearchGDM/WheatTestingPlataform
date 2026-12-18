@@ -12,7 +12,7 @@ export type IssueKind = 'Observação' | 'Alerta' | 'Troca de genótipo' | 'Linh
 export type PlotIssue = { cleared?: boolean; kind: IssueKind; note: string; replacementGenotype?: string; updatedAt: string };
 export type PlotHistoryEntry = { id: string; kind: IssueKind | 'Upload de dados'; note: string; replacementGenotype?: string; recordedAt: string; source: 'manual' | 'upload'; fileName?: string; data?: Record<string, string> };
 
-export type LayoutSettings = { generatedFromList?: boolean; widthHorizontal?: boolean; plotLength: number; plotWidth: number; gapLength: number; gapWidth: number; rotation: number; flipX: boolean; flipY: boolean; mapStyle: MapStyle; showPlotIds: boolean; center: [number, number]; trialLabels: Record<string, string>; trialVisibility: Record<string, boolean> };
+export type LayoutSettings = { gridBounds?: { row: number; col: number }; generatedFromList?: boolean; widthHorizontal?: boolean; plotLength: number; plotWidth: number; gapLength: number; gapWidth: number; rotation: number; flipX: boolean; flipY: boolean; mapStyle: MapStyle; showPlotIds: boolean; center: [number, number]; trialLabels: Record<string, string>; trialVisibility: Record<string, boolean> };
 
 export type AreaMetadata = { city: string; areaType: string; plannedSowingDate: string; detectionThreshold: number; mapId?: string; mapName?: string; trialName?: string; rha?: RhaCode; phenologyProfileId?: string };
 

@@ -13,7 +13,7 @@ function lowerBound<T>(items: readonly T[], value: number, coordinate: (item: T)
 }
 
 export function indexVisiblePlots(plots: LayoutPlot[], settings: Partial<LayoutSettings>) {
-  const { row: maxRow, col: maxCol } = layoutGridBounds(plots);
+  const { row: maxRow, col: maxCol } = layoutGridBounds(plots, settings.gridBounds);
   const { plotLength = 1, plotWidth = 6, gapLength = .1, gapWidth = 0, flipX, flipY } = settings;
   const grid = { maxRow, maxCol, plotLength, plotWidth, gapLength, gapWidth, flipX, flipY };
   const width = maxCol * (plotLength + gapLength) - gapLength;

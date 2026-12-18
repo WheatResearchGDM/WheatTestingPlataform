@@ -52,7 +52,7 @@ function addTrialSheet(book: Workbook, trials: Trial[], plans: PlannedActivity[]
 function chartImage(snapshot: LayoutSnapshot, colors: Map<string, string>) {
   const plots = snapshot.plots ?? [];
   if (typeof document === 'undefined' || !plots.length) return null;
-  const bounds = layoutGridBounds(plots);
+  const bounds = layoutGridBounds(plots, snapshot.settings?.gridBounds);
   const settings = snapshot.settings ?? {};
   const grid = { maxRow: bounds.row, maxCol: bounds.col, plotLength: settings.plotLength ?? 1, plotWidth: settings.plotWidth ?? 6,
     gapLength: settings.gapLength ?? .1, gapWidth: settings.gapWidth ?? 0, flipX: settings.flipX, flipY: settings.flipY };

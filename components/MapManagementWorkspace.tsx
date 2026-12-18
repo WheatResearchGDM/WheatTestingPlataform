@@ -2,7 +2,8 @@
 
 import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { MapContainer, TileLayer } from 'react-leaflet';
+import { MapContainer } from 'react-leaflet';
+import LayoutBaseTiles from './LayoutBaseTiles';
 import PlotCanvasLayer from './PlotCanvasLayer';
 import CroquiRecords from './CroquiRecords';
 import type { Activity, PlannedActivity, Trial } from '../domain/types';
@@ -63,7 +64,7 @@ function PlotCanvas({ location, snapshot, focusedAllocationId, selectedPlotId, o
   const colors = useMemo(() => Object.fromEntries((snapshot?.allocations ?? []).map((item, index, list) => [item.id, mapTrialColor(item.name, list, index)])), [snapshot?.allocations]);
   return <div className="light-map-canvas-wrap local-geographic-map">
     <MapContainer center={center} zoom={17} minZoom={3} maxZoom={23} zoomSnap={.25} scrollWheelZoom zoomAnimation={false} className="local-leaflet">
-      <TileLayer attribution="Tiles &copy; Esri" maxNativeZoom={19} maxZoom={23} url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}" />
+      <LayoutBaseTiles style={snapshot?.settings?.mapStyle} maxZoom={23} />
       <PlotCanvasLayer plots={plots} settings={settings} colors={colors} center={center} selected={selectedPlotId} focused={focusedAllocationId} onSelect={onSelectPlot} fit />
     </MapContainer>
   </div>;
@@ -187,9 +188,13 @@ export default function MapManagementWorkspace({ harvestId, harvestName, summary
     void readMapCatalog<LayoutSnapshot[]>(harvestId, selectedLocation.id).then((catalog) => {
       const snapshot = catalog?.find((item) => getMapFolderId(item) === mapId) ?? (selectedSnapshot.plots?.length ? selectedSnapshot : null);
       if (!active) return;
-      if (!snapshot) setFolderError('O croqui completo precisa estar disponível neste navegador.');
+      if (!snapshot?.plots?.length) setFolderError('As parcelas deste croqui precisam estar disponíveis neste navegador.');
       setPreviewSnapshot(snapshot);
-    }).catch((error) => { if (active) setFolderError(error instanceof Error ? error.message : 'Não foi possível abrir o croqui.'); })
+    }).catch((error) => {
+      if (!active) return;
+      if (selectedSnapshot.plots?.length) setPreviewSnapshot(selectedSnapshot);
+      else setFolderError(error instanceof Error ? error.message : 'Não foi possível abrir o croqui.');
+    })
       .finally(() => { if (active) setLoadingPreview(false); });
     return () => { active = false; };
   }, [harvestId, selectedLocation?.id, folderOwner, mapId, folderVersion]);
@@ -391,7 +396,7 @@ export default function MapManagementWorkspace({ harvestId, harvestName, summary
 
   function openEditor(create = false) {
     if (!selectedLocation || locked || controlImporting || savingPlotControl) return;
-    setCreateNewMap(create); setEditorOpen(true);
+    setControlView('map'); setCreateNewMap(create); setEditorOpen(true);
   }
   function chooseTrial(trial: Trial) {
     setFocusedTrialId(trial.id);
@@ -444,7 +449,7 @@ export default function MapManagementWorkspace({ harvestId, harvestName, summary
               .catch((error) => setControlImportError(error instanceof Error ? error.message : 'Não foi possível baixar o modelo de plots.'));
           }}>Baixar modelo de plots (.xlsx)</button><button className="secondary-button" type="button" disabled={!previewSnapshot.plots?.length} onClick={() => void downloadOccurrenceWorkbook(previewSnapshot).catch((error) => setControlImportError(error instanceof Error ? error.message : 'Não foi possível exportar as ocorrências.'))}>Baixar ocorrências (.xlsx)</button>{controlImportStatus && <p role="status">{controlImportStatus}</p>}{controlImportError && <p className="map-folder-error" role="alert">{controlImportError}</p>}</section>}
           {previewSnapshot && controlView === 'map' && <details className="map-visual-config"><summary>Configurar aparência do croqui</summary><div className="map-visual-config-body"><label className="map-visual-check"><input type="checkbox" checked={showIdsDraft} onChange={(event) => setShowIdsDraft(event.target.checked)} /> Mostrar PlotIDs quando houver espaço na prévia</label><div className="map-visual-colors">{(previewSnapshot.allocations ?? []).map((allocation) => <label key={allocation.id}><span>{allocation.name}</span><input type="color" disabled={locked} value={colorDrafts[allocation.id] ?? allocation.color} onChange={(event) => setColorDrafts((current) => ({ ...current, [allocation.id]: event.target.value }))} aria-label={'Cor do ensaio ' + allocation.name} /></label>)}</div><button className="secondary-button" disabled={locked || savingPlotControl} onClick={() => void saveVisualConfiguration()}>{savingPlotControl ? 'Salvando…' : 'Salvar aparência'}</button></div></details>}
-          <div className="plot-control-tabs"><button className={controlView === 'map' ? 'active' : ''} onClick={() => setControlView('map')}>Mapa e ensaios</button><button className={controlView === 'table' ? 'active' : ''} onClick={() => setControlView('table')}>Parcelas</button><button className={controlView === 'records' ? 'active' : ''} onClick={() => setControlView('records')}>Registros e planejamento</button></div>{loadingPreview ? <p role="status">Carregando mapa e parcelas…</p> : controlView === 'records' ? <CroquiRecords key={selectedLocation.id + ':' + mapId} harvestId={harvestId} locationId={selectedLocation.id} mapId={mapId} trials={mapTrials} records={activitiesForMap} plans={plansForMap} locked={locked} onSave={(edits) => onManagementEdits(selectedLocation.id, mapId, edits)} onPlanned={onPlanned} /> : controlView === 'map' ? <section className="map-workspace-grid"><div className="light-map-panel"><div className="light-map-panel-head"><div><b>{getMapFolderName(selectedSnapshot)}</b><small>{selectedSnapshot.fileName || 'Croqui por lista'} · {selectedSnapshot.savedAt ? new Date(selectedSnapshot.savedAt).toLocaleDateString('pt-BR') : 'sem alterações salvas'}</small></div><small>{rhaName(selectedLocation.rha) || rhaName(selectedLocation.region) || rhaName(previewSnapshot?.metadata?.rha) || 'Visualização simplificada'}</small></div><PlotCanvas location={selectedLocation} snapshot={previewSnapshot} focusedAllocationId={focusedAllocationId} selectedPlotId={selectedPlot ? selectedPlot.row + ':' + selectedPlot.col : ''} onSelectPlot={setSelectedPlot} />
+          <div className="plot-control-tabs"><button className={controlView === 'map' ? 'active' : ''} onClick={() => setControlView('map')}>Mapa e ensaios</button><button className={controlView === 'table' ? 'active' : ''} onClick={() => setControlView('table')}>Parcelas</button><button className={controlView === 'records' ? 'active' : ''} onClick={() => setControlView('records')}>Registros e planejamento</button></div>{loadingPreview ? <p role="status">Carregando mapa e parcelas…</p> : controlView === 'records' ? <CroquiRecords key={selectedLocation.id + ':' + mapId} harvestId={harvestId} locationId={selectedLocation.id} mapId={mapId} trials={mapTrials} records={activitiesForMap} plans={plansForMap} locked={locked} onSave={(edits) => onManagementEdits(selectedLocation.id, mapId, edits)} onPlanned={onPlanned} /> : controlView === 'map' ? <section className="map-workspace-grid"><div className="light-map-panel"><div className="light-map-panel-head"><div><b>{getMapFolderName(selectedSnapshot)}</b><small>{selectedSnapshot.fileName || 'Croqui por lista'} · {selectedSnapshot.savedAt ? new Date(selectedSnapshot.savedAt).toLocaleDateString('pt-BR') : 'sem alterações salvas'}</small></div><small>{rhaName(selectedLocation.rha) || rhaName(selectedLocation.region) || rhaName(previewSnapshot?.metadata?.rha) || 'Visualização simplificada'}</small></div><PlotCanvas location={selectedLocation} snapshot={previewSnapshot} focusedAllocationId={focusedAllocationId} selectedPlotId={selectedPlotKey} onSelectPlot={setSelectedPlot} />
               {selectedPlot && <PlotDataCard plot={selectedPlot} trial={selectedPlotAllocation?.name ?? selectedPlotTrial?.name ?? 'Sem ensaio'} history={selectedPlotHistory} onClose={() => setSelectedPlot(null)} />}
             </div>
             <aside className="map-trial-browser"><div className="map-trial-heading"><div><h3>Ensaios nesta pasta</h3><small>Escolha um ensaio para destacar suas parcelas.</small></div><button className="text-action" disabled={locked || controlImporting || savingPlotControl} onClick={() => openEditor(false)}>Editar</button></div><div className="map-trial-filters"><input value={trialSearch} onChange={(event) => setTrialSearch(event.target.value)} placeholder="Buscar ensaio" aria-label="Buscar ensaio" /><select value={groupFilter} onChange={(event) => setGroupFilter(event.target.value)} aria-label="Filtrar ensaios por tipo"><option>Todos</option>{mapTrialGroups.map((group) => <option key={group}>{group}</option>)}</select></div><div className="map-trial-list">{filteredTrials.slice(0, 120).map((trial, index) => { const allocation = previewSnapshot?.allocations?.find((item) => item.name === trial.name); const color = allocation?.color ?? defaultTrialMapColor({ name: trial.name, type: trial.type }) ?? fallbackPalette[index % fallbackPalette.length]; const isFocused = focusedTrialId === trial.id; const quality = activities.find((item) => item.trial === trial.id && item.qualityClass)?.qualityClass; return <article className={isFocused ? 'active' : ''} key={trial.id}><button className="map-trial-select" onClick={() => chooseTrial(trial)}><i style={{ background: color }} /><span><b>{trial.name}</b><small>{trial.id} · {trial.plots} parcelas · {quality ?? trial.status}</small></span></button><button className="map-trial-open" onClick={() => onTrial(trial)} aria-label={'Abrir ensaio ' + trial.name}>Abrir</button>{!locked && <button className="danger-link" aria-label={'Excluir ensaio ' + trial.name} onClick={() => { if (window.confirm('Excluir o ensaio e seus registros específicos?')) { onDeleteTrial(trial.id); } }}>×</button>}</article>; })}{filteredTrials.length > 120 && <small className="map-trial-limit">Mostrando 120 ensaios. Use a busca para refinar.</small>}{pendingTrials.map((allocation) => <article key={allocation.id} className={focusedTrialId === allocation.id ? 'active' : ''}>
@@ -458,6 +463,6 @@ export default function MapManagementWorkspace({ harvestId, harvestName, summary
         </>}
       </>}</div>
     </div>
-    {editorOpen && selectedLocation && <div className="map-workspace-editor"><FieldLayoutMap harvestId={harvestId} location={selectedLocation} trials={trials.filter((trial) => trial.locationId === selectedLocation.id)} initialMapId={createNewMap ? undefined : mapId} createNewMap={createNewMap} onClose={() => { setEditorOpen(false); setCreateNewMap(false); setFolderVersion((value) => value + 1); }} onFinalize={(payload) => { onFinalize(payload); setSelectedMapId(payload.mapId); setFolderVersion((value) => value + 1); }} /></div>}
+    {editorOpen && selectedLocation && <div className="map-workspace-editor"><FieldLayoutMap harvestId={harvestId} location={selectedLocation} trials={trials.filter((trial) => trial.locationId === selectedLocation.id)} initialMapId={createNewMap ? undefined : mapId} createNewMap={createNewMap} onClose={() => { setEditorOpen(false); setCreateNewMap(false); }} onFinalize={(payload) => { onFinalize(payload); setSelectedMapId(payload.mapId); setFolderVersion((value) => value + 1); }} /></div>}
   </section>;
 }

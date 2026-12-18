@@ -1,6 +1,9 @@
 const assert = require('node:assert/strict');
 const load = require('./load-typescript.cjs')();
 const { indexVisiblePlots } = load('lib/visiblePlots.ts');
+const { moveLayoutPlot } = load('lib/moveLayoutPlot.ts');
+const { plotCellKey } = load('lib/plotIdentity.ts');
+const { projectLayoutPlots } = load('lib/layoutGeometry.ts');
 const { summarizeNetwork, meanQuality } = load('lib/networkSummary.ts');
 const { applyManagementEdits, planRow } = load('lib/managementRecords.ts');
 const { buildCroquiWorkbook, readCroquiWorkbook } = load('lib/siteWorkbook.ts');
@@ -14,6 +17,27 @@ async function run() {
   const grouped = indexVisiblePlots([{ ...plots[0], colSpan: 2 }], { plotLength: 1, plotWidth: 1, gapLength: .25, flipX: true });
   grouped.visit(1.125, .5, 1.125, .5, ({ plot }) => assert.equal(plot.plotId, '1'));
   assert.equal(grouped.width, 2.25);
+  const original = [
+    { ...plots[0], plotId: 'A', row: 2, col: 1, colSpan: 2 },
+    { ...plots[1], plotId: 'B', row: 1, col: 1, colSpan: 2 },
+    { ...plots[2], plotId: 'C', row: 1, col: 3 },
+  ];
+  const startCell = plotCellKey(original[0]), endCell = plotCellKey(original[1]);
+  const move = { plots: original, plotHistory: { [startCell]: [{ id: 'history-A' }] }, plotIssues: { [endCell]: { kind: 'Alerta' } },
+    key: startCell, row: 1, col: 1, swap: true };
+  const swapped = moveLayoutPlot(move);
+  assert.equal(swapped.plots[0].row, 1);
+  assert.equal(swapped.plots[1].row, 2);
+  assert.equal(swapped.plotHistory[endCell][0].id, 'history-A');
+  assert.equal(swapped.plotIssues[startCell].kind, 'Alerta');
+  assert.throws(() => moveLayoutPlot({ ...move, swap: false }), /destino está ocupado/);
+  assert.throws(() => moveLayoutPlot({ ...move, col: 3 }), /dentro da grade/);
+  const sparse = [original[0], original[2]];
+  const moved = moveLayoutPlot({ plots: sparse, key: startCell, row: 1, col: 1, swap: false });
+  const center = [-28, -52];
+  const before = projectLayoutPlots(sparse, {}, center)(sparse[1]).positions;
+  const after = projectLayoutPlots(moved.plots, { gridBounds: moved.gridBounds }, center)(moved.plots[1]).positions;
+  assert.equal(JSON.stringify(before), JSON.stringify(after), 'moving an edge plot must not shift other plots');
 
   const location = { id: 'A', name: 'Local A', city: 'Coxilha - RS', region: 'RHA_1', program: 'U', lat: -28, lng: -52, trials: 2, plots: 30002, status: 'ok' };
   const trial = { id: 'T', mapId: 'M', locationId: 'A', name: 'Ensaio A', plots: 30000, priority: 'Normal', owner: 'Equipe', sowing: '2026-06-01', type: 'Ensaios' };
