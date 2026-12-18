@@ -26,11 +26,11 @@ export function translateSilhouette(points: Point[], from: Point, to: Point): Po
   return points.map(([lat, lng]) => [lat + to[0] - from[0], lng + to[1] - from[1]]);
 }
 
-export function layoutGridBounds(plots: LayoutPlot[]) {
+export function layoutGridBounds(plots: LayoutPlot[], fixed?: LayoutSettings['gridBounds']) {
   return plots.reduce((limit, plot) => {
     limit.col = Math.max(limit.col, lastPlotColumn(plot)); limit.row = Math.max(limit.row, plot.row);
     return limit;
-  }, { row: 1, col: 1 });
+  }, { row: fixed?.row ?? 1, col: fixed?.col ?? 1 });
 }
 
 type Grid = { maxCol: number; maxRow: number; plotLength: number; plotWidth: number; gapLength: number; gapWidth: number; flipX?: boolean; flipY?: boolean };
@@ -47,7 +47,7 @@ export function plotGridRectangle(plot: LayoutPlot, grid: Grid) {
 
 export function projectLayoutPlots(plots: LayoutPlot[], settings: Partial<LayoutSettings>, center: Point) {
   const { plotLength = 1, plotWidth = 6, gapLength = .1, gapWidth = 0, rotation = 0, flipX, flipY } = settings;
-  const bounds = layoutGridBounds(plots);
+  const bounds = layoutGridBounds(plots, settings.gridBounds);
   const grid = { maxCol: bounds.col, maxRow: bounds.row, plotLength, plotWidth, gapLength, gapWidth, flipX, flipY };
   const angle = rotation * Math.PI / 180;
   const cos = Math.cos(angle), sin = Math.sin(angle);

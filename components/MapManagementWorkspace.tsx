@@ -2,7 +2,8 @@
 
 import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { MapContainer, TileLayer } from 'react-leaflet';
+import { MapContainer } from 'react-leaflet';
+import LayoutBaseTiles from './LayoutBaseTiles';
 import PlotCanvasLayer from './PlotCanvasLayer';
 import CroquiRecords from './CroquiRecords';
 import type { Activity, PlannedActivity, Trial } from '../domain/types';
@@ -63,7 +64,7 @@ function PlotCanvas({ location, snapshot, focusedAllocationId, selectedPlotId, o
   const colors = useMemo(() => Object.fromEntries((snapshot?.allocations ?? []).map((item, index, list) => [item.id, mapTrialColor(item.name, list, index)])), [snapshot?.allocations]);
   return <div className="light-map-canvas-wrap local-geographic-map">
     <MapContainer center={center} zoom={17} minZoom={3} maxZoom={23} zoomSnap={.25} scrollWheelZoom zoomAnimation={false} className="local-leaflet">
-      <TileLayer attribution="Tiles &copy; Esri" maxNativeZoom={19} maxZoom={23} url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}" />
+      <LayoutBaseTiles style={snapshot?.settings?.mapStyle} maxZoom={23} />
       <PlotCanvasLayer plots={plots} settings={settings} colors={colors} center={center} selected={selectedPlotId} focused={focusedAllocationId} onSelect={onSelectPlot} fit />
     </MapContainer>
   </div>;
@@ -187,9 +188,13 @@ export default function MapManagementWorkspace({ harvestId, harvestName, summary
     void readMapCatalog<LayoutSnapshot[]>(harvestId, selectedLocation.id).then((catalog) => {
       const snapshot = catalog?.find((item) => getMapFolderId(item) === mapId) ?? (selectedSnapshot.plots?.length ? selectedSnapshot : null);
       if (!active) return;
-      if (!snapshot) setFolderError('O croqui completo precisa estar disponível neste navegador.');
+      if (!snapshot?.plots?.length) setFolderError('As parcelas deste croqui precisam estar disponíveis neste navegador.');
       setPreviewSnapshot(snapshot);
-    }).catch((error) => { if (active) setFolderError(error instanceof Error ? error.message : 'Não foi possível abrir o croqui.'); })
+    }).catch((error) => {
+      if (!active) return;
+      if (selectedSnapshot.plots?.length) setPreviewSnapshot(selectedSnapshot);
+      else setFolderError(error instanceof Error ? error.message : 'Não foi possível abrir o croqui.');
+    })
       .finally(() => { if (active) setLoadingPreview(false); });
     return () => { active = false; };
   }, [harvestId, selectedLocation?.id, folderOwner, mapId, folderVersion]);
@@ -391,7 +396,7 @@ export default function MapManagementWorkspace({ harvestId, harvestName, summary
 
   function openEditor(create = false) {
     if (!selectedLocation || locked || controlImporting || savingPlotControl) return;
-    setCreateNewMap(create); setEditorOpen(true);
+    setControlView('map'); setCreateNewMap(create); setEditorOpen(true);
   }
   function chooseTrial(trial: Trial) {
     setFocusedTrialId(trial.id);
@@ -458,6 +463,6 @@ export default function MapManagementWorkspace({ harvestId, harvestName, summary
         </>}
       </>}</div>
     </div>
-    {editorOpen && selectedLocation && <div className="map-workspace-editor"><FieldLayoutMap harvestId={harvestId} location={selectedLocation} trials={trials.filter((trial) => trial.locationId === selectedLocation.id)} initialMapId={createNewMap ? undefined : mapId} createNewMap={createNewMap} onClose={() => { setEditorOpen(false); setCreateNewMap(false); setFolderVersion((value) => value + 1); }} onFinalize={(payload) => { onFinalize(payload); setSelectedMapId(payload.mapId); setFolderVersion((value) => value + 1); }} /></div>}
+    {editorOpen && selectedLocation && <div className="map-workspace-editor"><FieldLayoutMap harvestId={harvestId} location={selectedLocation} trials={trials.filter((trial) => trial.locationId === selectedLocation.id)} initialMapId={createNewMap ? undefined : mapId} createNewMap={createNewMap} onClose={() => { setEditorOpen(false); setCreateNewMap(false); }} onFinalize={(payload) => { onFinalize(payload); setSelectedMapId(payload.mapId); setFolderVersion((value) => value + 1); }} /></div>}
   </section>;
 }
