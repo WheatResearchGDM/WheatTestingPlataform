@@ -6,8 +6,8 @@ import { expectedMaturityDate } from './phenology';
 import { todayIso } from './dates';
 import { addDays } from './dates';
 
-export const visitColumns = ['registro_id', 'visita_codigo', 'ensaio_codigo', 'data_realizada', 'atividade', 'etapa', 'responsavel', 'resumo', 'agravante', 'descricao_agravante', 'penalidade', 'nota_qualidade', 'plotids', 'abrangencia', 'condicao', 'data_plantio'];
-export const planColumns = ['visita_codigo', 'ensaio_codigo', 'atividade', 'estadio', 'data_prevista', 'data_fim', 'status', 'responsavel', 'observacoes'];
+export const visitColumns = ['registro_id', 'visita_codigo', 'ensaio_codigo', 'data_realizada', 'atividade', 'etapa', 'responsavel', 'resumo', 'agravante', 'descricao_agravante', 'penalidade', 'nota_qualidade', 'plotids', 'abrangencia', 'condicao', 'data_plantio', 'ensaio_id_interno'];
+export const planColumns = ['visita_codigo', 'ensaio_codigo', 'atividade', 'estadio', 'data_prevista', 'data_fim', 'status', 'responsavel', 'observacoes', 'ensaio_id_interno'];
 export const stages: MacroStage[] = ['Semeadura', 'Condução', 'Colheita'];
 
 export type VisitEdit = { stream: 'field' | 'operational'; row: Record<string, string> };
@@ -15,9 +15,9 @@ export type ManagementEdits = { visits: VisitEdit[]; plans: Record<string, strin
 export const managementId = ['safra_id', 'local_codigo', 'mapa_id', 'versao'];
 
 const text = (value: unknown) => String(value ?? '').trim();
-export function visitRow(record: Activity) {
+export function visitRow(record: Activity, trialCode = record.trial) {
   return {
-    registro_id: String(record.id), visita_codigo: record.plannedId ?? '', ensaio_codigo: record.trial,
+    registro_id: String(record.id), visita_codigo: record.plannedId ?? '', ensaio_codigo: trialCode, ensaio_id_interno: record.trial,
     data_realizada: spreadsheetDate(record.date), atividade: record.type, etapa: record.macroStage ?? 'Condução',
     responsavel: record.owner, resumo: record.notes, agravante: record.alertCategory ?? '',
     descricao_agravante: record.details?.ocorrencia ?? '', penalidade: record.qualityPenalty ?? '',
@@ -25,8 +25,8 @@ export function visitRow(record: Activity) {
     condicao: record.details?.condicao_operacao ?? '', data_plantio: record.plantingDate ?? '',
   };
 }
-export function planRow(plan: PlannedActivity) {
-  return { visita_codigo: plan.id, ensaio_codigo: plan.trialId, atividade: plan.activity, estadio: plan.category,
+export function planRow(plan: PlannedActivity, trialCode = plan.trialId) {
+  return { visita_codigo: plan.id, ensaio_codigo: trialCode, ensaio_id_interno: plan.trialId, atividade: plan.activity, estadio: plan.category,
     data_prevista: plan.start, data_fim: plan.end, status: plan.status, responsavel: plan.owner, observacoes: plan.notes };
 }
 
@@ -42,6 +42,15 @@ export function applyManagementEdits(current: HarvestSnapshot, locationId: strin
   const scope = current.trials.filter((trial) => trial.locationId === locationId && (mapId === 'LOCAL' ? Boolean(trial.mapId) : trial.mapId === mapId));
   const trials = new Map(scope.map((trial) => [trial.id, trial]));
   if (!trials.size) throw new Error('O croqui precisa ter pelo menos um ensaio salvo.');
+  const trialCodes = new Map(scope.flatMap((trial) => trial.code ? [[trial.code, trial] as const] : []));
+  function resolveTrial(row: Record<string, string>) {
+    const code = text(row.ensaio_codigo);
+    const id = text(row.ensaio_id_interno);
+    const match = trials.get(code) ?? trialCodes.get(code);
+    const canonical = id ? trials.get(id) : undefined;
+    if (id && (!canonical || (match && match.id !== canonical.id))) return undefined;
+    return match ?? canonical;
+  }
   const plans = new Map(current.schedule.map((plan) => [plan.id, plan]));
   const records = new Map(current.activities.map((record) => [record.id, record]));
   const planIds = new Set<string>();
@@ -52,7 +61,7 @@ export function applyManagementEdits(current: HarvestSnapshot, locationId: strin
   let nextId = now;
   for (const [i, row] of edits.plans.entries()) {
     const previous = plans.get(text(row.visita_codigo));
-    if (!previous || !trials.has(previous.trialId) || text(row.ensaio_codigo) !== previous.trialId || planIds.has(previous.id)) {
+    if (!previous || resolveTrial(row)?.id !== previous.trialId || planIds.has(previous.id)) {
       throw new Error('Planejamento, linha ' + (i + 2) + ': código duplicado ou fora do croqui.');
     }
     planIds.add(previous.id);
@@ -70,7 +79,7 @@ export function applyManagementEdits(current: HarvestSnapshot, locationId: strin
 
   for (const [i, { row, stream }] of edits.visits.entries()) {
     const date = spreadsheetDate(row.data_realizada);
-    const trial = trials.get(text(row.ensaio_codigo));
+    const trial = resolveTrial(row);
     const stage = text(row.etapa) as MacroStage;
     const plannedId = text(row.visita_codigo);
     const plan = plannedId ? nextPlans.get(plannedId) : undefined;

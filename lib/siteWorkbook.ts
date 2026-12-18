@@ -13,6 +13,7 @@ import { readExcelWorkbook } from './readExcelWorkbook';
 import { lastPlotColumn, plotCellKey } from './plotIdentity';
 import { plotSpreadsheetInfo } from './plotSpreadsheetApply';
 import { rhaName } from './rha';
+import { displayTrialCode } from './trialCode';
 import { defaultTrialMapColor } from './trialMapColors';
 
 function addSheet(book: Workbook, name: string, columns: string[]) {
@@ -36,18 +37,19 @@ async function writeWorkbook(book: Workbook, name: string) {
   downloadFile(safe + '.xlsx', new Blob([bytes as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
 }
 
-function addVisits(book: Workbook, schedule: PlannedActivity[], records: Activity[]) {
+function addVisits(book: Workbook, schedule: PlannedActivity[], records: Activity[], trials: Trial[]) {
+  const codes = new Map(trials.map((trial) => [trial.id, displayTrialCode(trial)]));
   const planning = addSheet(book, 'Planejamento', planColumns);
-  for (const plan of schedule) planning.addRow(planRow(plan));
+  for (const plan of schedule) planning.addRow(planRow(plan, codes.get(plan.trialId)));
   const field = addSheet(book, 'Registro de campo', visitColumns);
   const operations = addSheet(book, 'Registro operacional', visitColumns);
-  for (const record of records) (record.stream === 'operational' ? operations : field).addRow(visitRow(record));
+  for (const record of records) (record.stream === 'operational' ? operations : field).addRow(visitRow(record, codes.get(record.trial)));
 }
 
 function addTrialSheet(book: Workbook, trials: Trial[], plans: PlannedActivity[], records: Activity[]) {
-  const sheet = addSheet(book, 'Ensaios', ['ensaio_codigo', 'ensaio', 'mapa_id', 'campo', 'grupo', 'parcelas', 'semeadura_prevista', 'semeadura_realizada', 'responsavel']);
-  for (const trial of trials) append(sheet, [trial.id, trial.name, trial.mapId, trial.fieldName, trial.subtype || trial.type,
-    trial.plots, trial.sowing, actualSowingDate(trial, records, plans), trial.owner]);
+  const sheet = addSheet(book, 'Ensaios', ['ensaio_codigo', 'ensaio', 'mapa_id', 'campo', 'grupo', 'parcelas', 'semeadura_prevista', 'semeadura_realizada', 'responsavel', 'ensaio_id_interno']);
+  for (const trial of trials) append(sheet, [displayTrialCode(trial), trial.name, trial.mapId, trial.fieldName, trial.subtype || trial.type,
+    trial.plots, trial.sowing, actualSowingDate(trial, records, plans), trial.owner, trial.id]);
 }
 
 function chartImage(snapshot: LayoutSnapshot, colors: Map<string, string>) {
@@ -142,7 +144,7 @@ export async function buildCroquiWorkbook({ harvestId, harvestName, location, tr
   }
   addTrialSheet(book, trials, schedule, records);
   const ownIds = new Set(trials.map((trial) => trial.id));
-  addVisits(book, schedule, records.filter((record) => ownIds.has(record.trial)));
+  addVisits(book, schedule, records.filter((record) => ownIds.has(record.trial)), trials);
   const localRecords = addSheet(book, 'Reportes compartilhados', visitColumns);
   for (const record of records.filter((item) => !ownIds.has(item.trial))) localRecords.addRow(visitRow(record));
   const fullRecords = addSheet(book, 'Detalhes dos registros', ['registro_id', 'campo', 'valor']);
@@ -202,11 +204,12 @@ export async function exportSiteWorkbook(scope: WorkbookScope, summary: NetworkS
   for (const map of folders.filter((item) => !found.has(getMapFolderId(item)))) append(maps, [getMapFolderId(map), getMapFolderName(map)]);
   addTrialSheet(book, trials, schedule, records);
   const ids = new Set(trials.filter((trial) => trial.mapId).map((trial) => trial.id));
-  addVisits(book, schedule.filter((plan) => ids.has(plan.trialId)), records.filter((record) => ids.has(record.trial)));
+  addVisits(book, schedule.filter((plan) => ids.has(plan.trialId)), records.filter((record) => ids.has(record.trial)), trials);
+  const codes = new Map(trials.map((trial) => [trial.id, displayTrialCode(trial)]));
   const otherRecords = addSheet(book, 'Registros sem croqui', visitColumns);
-  for (const record of records.filter((item) => !ids.has(item.trial))) otherRecords.addRow(visitRow(record));
+  for (const record of records.filter((item) => !ids.has(item.trial))) otherRecords.addRow(visitRow(record, codes.get(record.trial)));
   const otherPlans = addSheet(book, 'Planejamento sem croqui', planColumns);
-  for (const plan of schedule.filter((item) => !ids.has(item.trialId))) otherPlans.addRow(planRow(plan));
+  for (const plan of schedule.filter((item) => !ids.has(item.trialId))) otherPlans.addRow(planRow(plan, codes.get(plan.trialId)));
   await writeWorkbook(book, location.id + '_gerenciamento');
 }
 
@@ -237,10 +240,10 @@ export async function readCroquiWorkbook(file: Pick<File, 'name' | 'arrayBuffer'
   if (info?.versao !== '1' || info.safra_id !== key.harvestId || info.local_codigo !== key.locationId || info.mapa_id !== key.mapId) {
     throw new Error('O arquivo pertence a outro croqui, local ou safra.');
   }
-  const plans = readRows(book.getWorksheet('Planejamento'), planColumns);
+  const plans = readRows(book.getWorksheet('Planejamento'), planColumns, ['ensaio_id_interno']);
   const visits: ManagementEdits['visits'] = [
-    ...readRows(book.getWorksheet('Registro de campo'), visitColumns, ['data_plantio']).map((row) => ({ row, stream: 'field' as const })),
-    ...readRows(book.getWorksheet('Registro operacional'), visitColumns, ['data_plantio']).map((row) => ({ row, stream: 'operational' as const })),
+    ...readRows(book.getWorksheet('Registro de campo'), visitColumns, ['data_plantio', 'ensaio_id_interno']).map((row) => ({ row, stream: 'field' as const })),
+    ...readRows(book.getWorksheet('Registro operacional'), visitColumns, ['data_plantio', 'ensaio_id_interno']).map((row) => ({ row, stream: 'operational' as const })),
   ];
   if (!plans.length && !visits.length) throw new Error('A planilha está sem registros ou planejamento para atualizar.');
   return { plans, visits };
